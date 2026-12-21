@@ -10,6 +10,8 @@ module compote.core {
     requires jdk.compiler;
 
     exports compote.core;
+    // ModuleConfig exposes Coordinates; Compote's own modules only.
+    exports compote.core.resolve to compote.cli;
 
-    uses javax.annotation.processing.Processor;
+    uses compote.api.spi.CompoteExtension;
 }

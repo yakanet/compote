@@ -79,23 +79,14 @@ public final class DependencyResolver {
     public record Resolution(List<ResolvedArtifact> artifacts, List<Problem> problems) {
     }
 
-    public Resolution resolve(List<Root> declared) {
+    /**
+     * Resolves {@code roots}, which {@code ModuleInfoReader} already checked: each library
+     * declared once, at a version resolution supports.
+     */
+    public Resolution resolve(List<Root> roots) {
         List<Problem> problems = new ArrayList<>();
-        List<Root> roots = new ArrayList<>();
-        Map<LibraryId, String> direct = new HashMap<>();
-        for (Root root : declared) {
-            String previous = direct.putIfAbsent(root.coordinates().id(), root.coordinates().version());
-            if (previous != null) {
-                problems.add(Problem.error(root.location(), root.coordinates().id() + " is declared twice"));
-                continue;
-            }
-            try {
-                PomResolver.checkVersion(root.coordinates().version(), root.location());
-                roots.add(root);
-            } catch (ResolutionException e) {
-                problems.add(Problem.error(root.location(), e.getMessage()));
-            }
-        }
+        var direct = roots.stream()
+                .collect(Collectors.toMap(root -> root.coordinates().id(), root -> root.coordinates().version()));
 
         try (ExecutorService prefetch = Executors.newVirtualThreadPerTaskExecutor()) {
             Map<LibraryId, String> selected = new HashMap<>(direct);

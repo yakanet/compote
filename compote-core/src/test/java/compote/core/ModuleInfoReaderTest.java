@@ -4,7 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import compote.core.ModuleConfig.DeclaredDependency;
+import compote.core.ModuleConfig.Declaration;
 import compote.core.ModuleConfig.Requirement;
 import java.nio.file.Path;
 import java.util.List;
@@ -26,7 +26,11 @@ class ModuleInfoReaderTest {
     }
 
     private static List<String> coordinates(ModuleConfig config) {
-        return config.dependencies().stream().map(DeclaredDependency::coordinates).toList();
+        return coordinates(config.dependencies());
+    }
+
+    private static List<String> coordinates(List<Declaration> declarations) {
+        return declarations.stream().map(declaration -> declaration.coordinates().toString()).toList();
     }
 
     @Test
@@ -114,6 +118,48 @@ class ModuleInfoReaderTest {
         assertTrue(problems.get(1).message().contains("found: \"com.google.guava:guava:\" + \"33.0.0-jre\""),
                 problems.get(1).message());
         assertTrue(problems.get(0).location().file().endsWith("src/main/java/module-info.java"));
+    }
+
+    @Test
+    void readsExtensionsApartFromDependencies() {
+        var config = read("""
+                import compote.api.Dependency;
+                import compote.api.Extension;
+
+                @Dependency("org.example:annotations:1")
+                @Extension("org.example:processor:1")
+                @Extension.List({@Extension("org.example:linter:2")})
+                module demo.app { }
+                """);
+
+        assertEquals(List.of("org.example:annotations:1"), coordinates(config));
+        assertEquals(List.of("org.example:processor:1", "org.example:linter:2"),
+                coordinates(config.extensions()));
+        assertEquals(5, config.extensions().getFirst().location().line());
+    }
+
+    @Test
+    void rejectsMalformedCoordinatesUnsupportedVersionsAndDuplicates() {
+        var failure = readFailure("""
+                import compote.api.Dependency;
+                import compote.api.Extension;
+
+                @Dependency("guava")
+                @Dependency("org.example:ranged:[1,2)")
+                @Extension("org.example:snapshot:1-SNAPSHOT")
+                @Dependency("org.example:twice:1")
+                @Extension("org.example:twice:2")
+                module demo.app { }
+                """);
+
+        var problems = failure.problems();
+        assertEquals(List.of(4L, 5L, 6L, 8L), problems.stream().map(p -> p.location().line()).toList());
+        assertEquals(List.of(
+                        "expected group:artifact:version, found: guava",
+                        "version ranges are not supported: [1,2)",
+                        "SNAPSHOT versions are not supported: 1-SNAPSHOT",
+                        "org.example:twice is already declared on line 7"),
+                problems.stream().map(Problem::message).toList());
     }
 
     @Test

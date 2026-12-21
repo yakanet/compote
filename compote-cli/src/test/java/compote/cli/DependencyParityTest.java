@@ -71,7 +71,7 @@ class DependencyParityTest {
             }
             ModuleConfig config = new ModuleInfoReader().read(new ProjectLayout(moduleDir).moduleInfo());
             Set<String> fromModuleInfo = config.dependencies().stream()
-                    .map(ModuleConfig.DeclaredDependency::coordinates)
+                    .map(declaration -> declaration.coordinates().toString())
                     .collect(Collectors.toCollection(TreeSet::new));
 
             assertEquals(fromPom, fromModuleInfo, module + ": pom.xml and module-info.java disagree");

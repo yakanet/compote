@@ -1,6 +1,6 @@
 # Compote : plan et décisions d'architecture
 
-Statut : validé le 2026-12-21. Étapes 1 à 3 faites.
+Statut : validé le 2026-12-21. Étapes 1 à 4 faites.
 
 ## 0. Vision
 
@@ -60,7 +60,8 @@ Ce que Compote fait différemment :
 - a) Laisser javac les découvrir (`--processor-module-path`, `-Xplugin` pour les `TaskListener`).
 - **b) Compote charge les JAR déclarés par `@Extension` dans une `ModuleLayer` dédiée, trouve les implémentations de `compote.api.spi.CompoteExtension` par `ServiceLoader`, puis les branche avec `JavacTask.setProcessors(...)` et `addTaskListener(...)`.** On obtient un seul point d'entrée, une API à nous, des erreurs maîtrisées et aucune dépendance au comportement de `-Xplugin` sur le module path.
 - Conséquence : `compote.api` fait `requires java.compiler` et `requires jdk.compiler` (modules du JDK, pas de dépendance tierce, et sans `transitive`). Le code utilisateur, en `requires static compote.api`, n'en hérite pas au runtime.
-- `@Indexed` vit dans un module à part, `compote.indexed` (annotation et processor), livré avec Compote. L'utilisateur écrit `@Extension("compote:compote-indexed:<version>")` et `requires static compote.indexed`.
+- DÉCIDÉ le 2026-12-22 : une extension a deux modules, comme Dagger ou MapStruct. Le module d'annotations (sans dépendance) est celui que le projet requiert, en général avec `requires static`. Le module de l'extension (`provides compote.api.spi.CompoteExtension`) est chargé dans Compote seulement : ses dépendances ne touchent jamais le module path du projet. Exemple : `compote.indexed` (annotation `@Indexed`) et `compote.indexed.processor`.
+- DÉCIDÉ le 2026-12-22 : une extension livrée avec Compote s'active par le seul `requires` de son module d'annotations (`CompoteExtension.annotationModule()`), sans `@Extension` ni version : sa version est celle de Compote. `@Extension("g:a:v")` sert aux extensions tierces.
 
 ### D7. Cache et dépôts
 - **Réutiliser `~/.m2/repository`** (pas de re-téléchargement, cohérent avec le bootstrap Maven), avec Maven Central comme seul dépôt distant en v1.
@@ -248,8 +249,10 @@ Les tests d'intégration créent de petits projets dans `@TempDir`, appellent l'
 3. **`@Indexed`.** Processor qui génère une classe listant des littéraux `Foo.class`, sans `Class.forName`. Un `TaskListener` d'exemple valide les cibles (classe concrète, non anonyme).
    Choix faits à l'étape 3 : l'index est la classe `<nom du module>.IndexedClasses` (méthode `classes()`, littéraux de classe triés par nom) ; une extension livrée avec Compote est un service `Processor` sur le module path de Compote, actif dans un module qui `requires` le module de l'extension ; le processor installe lui-même son `TaskListener` via `JavacTask.instance(...)`. L'étape 4 remplace ce contrat implicite par une API explicite.
 4. **API d'extension.** Extraction de `CompoteExtension` depuis l'étape 3, chargement par `ModuleLayer` (D6), `@Extension`.
+   Choix faits à l'étape 4 : `CompoteExtension` a deux méthodes, `annotationModule()` et `install(Compilation)` ; `Compilation` donne le nom du module, la `JavacTask` (listeners, `Trees`) et `addProcessor`, car la tâche n'accepte qu'une liste de processors. Les extensions tierces et leurs dépendances vont dans une `ModuleLayer` fille de celle de Compote ; un module que Compote contient déjà (compote.api par exemple) est pris chez Compote, pour que tous partagent la même interface de service. `ModuleInfoReader` est le seul à valider les déclarations (forme, version, doublons), pour tous les rôles ; une bibliothèque se déclare une seule fois, quel que soit son rôle, et `DependencyResolver` reçoit des racines déjà vérifiées. `compote.core.resolve` est exporté à `compote.cli` seulement, car `ModuleConfig.Declaration` expose `Coordinates`.
+   Reporté : une exception levée par une extension (dans `install`, un listener ou un processor) fait échouer la tâche javac sans fichier ni ligne, il faudra la rattacher à la déclaration de l'extension ; avertir quand le module d'annotations d'une extension tierce n'est pas requis ; résoudre les dépendances et les extensions en parallèle (aujourd'hui l'une après l'autre, chacune parallélise ses téléchargements) ; traiter les modules de Compote (compote.api) comme fournis pendant la résolution d'une extension, pour ne pas les télécharger avant de les écarter ; garder la `ModuleLayer` d'une extension pour toute la session de build quand il y aura plusieurs modules (étape 6).
 Reporté de la revue de l'étape 2 (à traiter quand l'étape concernée arrive) :
-- étape 4 : valider les coordonnées déclarées (forme, doublons, intervalles, SNAPSHOT) dans `ModuleInfoReader`, en un seul endroit pour `@Dependency`, `@TestDependency` et `@Extension` ; table « annotation -> rôle » ; les extensions deviennent des entrées du `ModulePath` (origine « extension »).
+- étape 4 (fait) : coordonnées validées dans `ModuleInfoReader` et table « annotation -> rôle » (`@TestDependency` s'y ajoutera à l'étape 8). Les modules d'extension n'entrent plus dans le `ModulePath` depuis le découpage en deux modules ; seuls les modules d'annotations livrés y entrent, comme compote.api.
 - étape 5 : déplacer `Parallel` (et `Memo`) dans un paquet interne partagé de `compote.core`, pour toute I/O concurrente (copie des ressources, processus).
 - étape 6 : une unité « module » extraite de `ProjectBuild` ; `ArtifactStore` et `PomResolver` partagés par toute la session de build ; un `Problems` par module pour que les modules indépendants continuent ; décider comment se règlent deux déclarations directes contradictoires venant de deux modules ; ne plus mémoriser les échecs d'I/O une fois le store partagé.
 - étape 8 : rôle « test » des racines dans le même graphe que le main, pour que test et main aient les mêmes versions.

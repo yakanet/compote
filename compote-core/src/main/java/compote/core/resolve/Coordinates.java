@@ -1,6 +1,7 @@
 package compote.core.resolve;
 
 import java.util.Arrays;
+import java.util.Optional;
 
 /** Maven coordinates of a published module: {@code group:artifact:version}. */
 public record Coordinates(String groupId, String artifactId, String version) {
@@ -16,6 +17,20 @@ public record Coordinates(String groupId, String artifactId, String version) {
             throw new IllegalArgumentException("expected group:artifact:version, found: " + text);
         }
         return new Coordinates(parts[0], parts[1], parts[2]);
+    }
+
+    /**
+     * Why resolution cannot use {@code version}, if it cannot: version ranges and snapshots need
+     * repository metadata, which resolution does not read.
+     */
+    public static Optional<String> unsupportedVersion(String version) {
+        if (version.startsWith("[") || version.startsWith("(")) {
+            return Optional.of("version ranges are not supported: " + version);
+        }
+        if (version.endsWith("-SNAPSHOT")) {
+            return Optional.of("SNAPSHOT versions are not supported: " + version);
+        }
+        return Optional.empty();
     }
 
     private static boolean isInvalidPart(String part) {

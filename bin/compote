@@ -7,5 +7,5 @@ if [ -n "$JAVA_HOME" ]; then
   java_cmd="$JAVA_HOME/bin/java"
 fi
 exec "$java_cmd" \
-  --module-path "$root/compote-api/target/classes:$root/compote-indexed/target/classes:$root/compote-core/target/classes:$root/compote-cli/target/classes" \
+  --module-path "$root/compote-api/target/classes:$root/compote-indexed/target/classes:$root/compote-indexed-processor/target/classes:$root/compote-core/target/classes:$root/compote-cli/target/classes" \
   -m compote.cli/compote.cli.Main "$@"

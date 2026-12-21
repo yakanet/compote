@@ -21,7 +21,7 @@
     </dependency>
     <dependency>
       <groupId>compote</groupId>
-      <artifactId>compote-indexed</artifactId>
+      <artifactId>compote-indexed-processor</artifactId>
       <version>${project.version}</version>
       <scope>runtime</scope>
     </dependency>

@@ -1,5 +1,6 @@
 package compote.core;
 
+import compote.core.resolve.Coordinates;
 import java.util.List;
 import java.util.Optional;
 
@@ -10,16 +11,19 @@ import java.util.Optional;
  * @param location     where the module is declared
  * @param requires     the {@code requires} directives, in source order
  * @param dependencies the {@code @Dependency} declarations, in source order
+ * @param extensions   the {@code @Extension} declarations, in source order
  */
 public record ModuleConfig(
         String name,
         SourceLocation location,
         List<Requirement> requires,
-        List<DeclaredDependency> dependencies) {
+        List<Declaration> dependencies,
+        List<Declaration> extensions) {
 
     public ModuleConfig {
         requires = List.copyOf(requires);
         dependencies = List.copyOf(dependencies);
+        extensions = List.copyOf(extensions);
     }
 
     /** The {@code requires} directive naming {@code moduleName}, if any. */
@@ -31,7 +35,7 @@ public record ModuleConfig(
     public record Requirement(String moduleName, boolean isStatic, boolean isTransitive, SourceLocation location) {
     }
 
-    /** A Maven dependency declared with {@code @Dependency}. */
-    public record DeclaredDependency(String coordinates, SourceLocation location) {
+    /** Maven coordinates declared with {@code @Dependency} or {@code @Extension}, already checked. */
+    public record Declaration(Coordinates coordinates, SourceLocation location) {
     }
 }

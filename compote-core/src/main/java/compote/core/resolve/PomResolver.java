@@ -210,13 +210,10 @@ final class PomResolver {
                 dependency.optional(), List.copyOf(exclusions), dependency.location());
     }
 
-    /** Version ranges and snapshots need repository metadata, which resolution does not read. */
     static void checkVersion(String version, SourceLocation location) {
-        if (version.startsWith("[") || version.startsWith("(")) {
-            throw new ResolutionException("version ranges are not supported: " + version, location);
-        }
-        if (version.endsWith("-SNAPSHOT")) {
-            throw new ResolutionException("SNAPSHOT versions are not supported: " + version, location);
+        var reason = Coordinates.unsupportedVersion(version);
+        if (reason.isPresent()) {
+            throw new ResolutionException(reason.get(), location);
         }
     }
 

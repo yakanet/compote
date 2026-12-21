@@ -1,49 +1,37 @@
 package compote.core;
 
 import compote.api.Dependency;
-import java.lang.module.ModuleFinder;
-import java.lang.module.ModuleReference;
-import java.net.URISyntaxException;
 import java.nio.file.Path;
-import java.security.CodeSource;
 
 /**
- * A module shipped with Compote, compote.api or an extension, taken from where Compote itself
- * was loaded.
+ * A module shipped with Compote, compote.api or the annotation module of an extension, taken
+ * from the module layer Compote runs in.
  *
- * @param name     the module name, as its descriptor declares it
+ * @param name     the module name
  * @param location the jar or directory holding it
  */
 record ShippedModule(String name, Path location) {
 
     /** compote.api, which projects compile against. */
     static ShippedModule api() {
-        return of(Dependency.class);
+        return named(Dependency.class.getModule().getName());
     }
 
-    /** The module holding {@code type}, whether it was loaded from the module path or the class path. */
-    static ShippedModule of(Class<?> type) {
-        Path location = locationOf(type);
-        if (type.getModule().isNamed()) {
-            return new ShippedModule(type.getModule().getName(), location);
-        }
-        String name = ModuleFinder.of(location).findAll().stream()
-                .map(ModuleReference::descriptor)
-                .map(descriptor -> descriptor.name())
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException(location + " holds no module"));
-        return new ShippedModule(name, location);
+    static ShippedModule named(String name) {
+        var module = compoteLayer().configuration().findModule(name)
+                .orElseThrow(() -> new IllegalStateException(
+                        Compote.NAME + " ships " + name + ", which is missing from its module path"));
+        var location = module.reference().location()
+                .orElseThrow(() -> new IllegalStateException("cannot locate the module " + name));
+        return new ShippedModule(name, Path.of(location));
     }
 
-    private static Path locationOf(Class<?> type) {
-        CodeSource source = type.getProtectionDomain().getCodeSource();
-        if (source == null) {
-            throw new IllegalStateException("cannot locate the code of " + type.getName());
+    /** The layer holding Compote's own modules, and so the extensions shipped with it. */
+    static ModuleLayer compoteLayer() {
+        var layer = ShippedModule.class.getModule().getLayer();
+        if (layer == null) {
+            return ModuleLayer.boot();
         }
-        try {
-            return Path.of(source.getLocation().toURI());
-        } catch (URISyntaxException e) {
-            throw new IllegalStateException("cannot locate the code of " + type.getName(), e);
-        }
+        return layer;
     }
 }

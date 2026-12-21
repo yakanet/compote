@@ -15,15 +15,24 @@ import com.sun.source.util.JavacTask;
 import com.sun.source.util.SourcePositions;
 import com.sun.source.util.Trees;
 import compote.api.Dependency;
-import compote.core.ModuleConfig.DeclaredDependency;
+import compote.api.Extension;
+import compote.core.ModuleConfig.Declaration;
 import compote.core.ModuleConfig.Requirement;
+import compote.core.resolve.Coordinates;
+import compote.core.resolve.LibraryId;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
@@ -38,9 +47,25 @@ import javax.tools.StandardJavaFileManager;
  */
 public final class ModuleInfoReader {
 
-    private static final String DEPENDENCY = Dependency.class.getCanonicalName();
-    private static final String DEPENDENCY_LIST = Dependency.List.class.getCanonicalName();
-    private static final Set<String> KNOWN_ANNOTATIONS = Set.of(DEPENDENCY, DEPENDENCY_LIST);
+    /** What a configuration annotation declares; each one has a repeatable form and its container. */
+    private enum Role {
+        DEPENDENCY(Dependency.class, Dependency.List.class),
+        EXTENSION(Extension.class, Extension.List.class);
+
+        private final String annotation;
+        private final String container;
+        private final String simpleName;
+
+        Role(Class<?> annotation, Class<?> container) {
+            this.annotation = annotation.getCanonicalName();
+            this.container = container.getCanonicalName();
+            this.simpleName = annotation.getSimpleName();
+        }
+    }
+
+    private static final Set<String> KNOWN_ANNOTATIONS = Arrays.stream(Role.values())
+            .flatMap(role -> Stream.of(role.annotation, role.container))
+            .collect(Collectors.toUnmodifiableSet());
     private static final String TEXT_BLOCK_DELIMITER = "\"\"\"";
 
     public ModuleConfig read(Path moduleInfo) {
@@ -72,7 +97,8 @@ public final class ModuleInfoReader {
         private final CompilationUnitTree unit;
         private final SourcePositions positions;
         private final CharSequence source;
-        private final List<DeclaredDependency> dependencies = new ArrayList<>();
+        private final Map<Role, List<Declaration>> declarations = new EnumMap<>(Role.class);
+        private final Map<LibraryId, SourceLocation> declared = new HashMap<>();
         private final List<Problem> problems = new ArrayList<>();
 
         UnitReader(Path file, CompilationUnitTree unit, SourcePositions positions) throws IOException {
@@ -80,6 +106,9 @@ public final class ModuleInfoReader {
             this.unit = unit;
             this.positions = positions;
             this.source = unit.getSourceFile().getCharContent(true);
+            for (var role : Role.values()) {
+                declarations.put(role, new ArrayList<>());
+            }
         }
 
         ModuleConfig module() {
@@ -98,31 +127,58 @@ public final class ModuleInfoReader {
                             locationOf(required)));
                 }
             }
-            for (AnnotationTree annotation : module.getAnnotations()) {
-                String type = qualifiedName(annotation.getAnnotationType());
-                if (type.equals(DEPENDENCY)) {
-                    readDependency(annotation);
-                } else if (type.equals(DEPENDENCY_LIST)) {
-                    readDependencyList(annotation);
+            for (var annotation : module.getAnnotations()) {
+                var type = qualifiedName(annotation.getAnnotationType());
+                for (var role : Role.values()) {
+                    if (type.equals(role.annotation)) {
+                        readDeclaration(role, annotation);
+                    } else if (type.equals(role.container)) {
+                        readContainer(role, annotation);
+                    }
                 }
             }
             if (!problems.isEmpty()) {
                 throw new BuildException(problems);
             }
-            return new ModuleConfig(module.getName().toString(), locationOf(module), requires, dependencies);
+            return new ModuleConfig(module.getName().toString(), locationOf(module), requires,
+                    declarations.get(Role.DEPENDENCY), declarations.get(Role.EXTENSION));
         }
 
-        private void readDependency(AnnotationTree annotation) {
-            ExpressionTree value = singleValue(annotation);
+        private void readDeclaration(Role role, AnnotationTree annotation) {
+            var value = singleValue(annotation);
             if (value == null) {
                 return;
             }
-            if (isSingleStringLiteral(value)) {
-                dependencies.add(new DeclaredDependency((String) ((LiteralTree) value).getValue(), locationOf(value)));
-            } else {
-                problems.add(Problem.error(locationOf(value),
-                        "@Dependency value must be a single string literal, found: " + sourceText(value)));
+            var location = locationOf(value);
+            if (!isSingleStringLiteral(value)) {
+                problems.add(Problem.error(location,
+                        "@" + role.simpleName + " value must be a single string literal, found: " + sourceText(value)));
+                return;
             }
+            Coordinates coordinates;
+            try {
+                coordinates = Coordinates.parse((String) ((LiteralTree) value).getValue());
+            } catch (IllegalArgumentException e) {
+                problems.add(Problem.error(location, e.getMessage()));
+                return;
+            }
+            var unsupported = Coordinates.unsupportedVersion(coordinates.version());
+            if (unsupported.isPresent()) {
+                problems.add(Problem.error(location, unsupported.get()));
+                return;
+            }
+            declare(role, new Declaration(coordinates, location));
+        }
+
+        /** A library is declared once, whatever its role: two declarations would not say which version wins. */
+        private void declare(Role role, Declaration declaration) {
+            var id = declaration.coordinates().id();
+            var previous = declared.putIfAbsent(id, declaration.location());
+            if (previous != null) {
+                problems.add(Problem.error(declaration.location(), id + " is already declared on line " + previous.line()));
+                return;
+            }
+            declarations.get(role).add(declaration);
         }
 
         /**
@@ -167,8 +223,8 @@ public final class ModuleInfoReader {
             return source.subSequence((int) start, (int) end).toString();
         }
 
-        private void readDependencyList(AnnotationTree annotation) {
-            ExpressionTree value = singleValue(annotation);
+        private void readContainer(Role role, AnnotationTree annotation) {
+            var value = singleValue(annotation);
             if (value == null) {
                 return;
             }
@@ -176,13 +232,13 @@ public final class ModuleInfoReader {
             if (value instanceof NewArrayTree array && array.getInitializers() != null) {
                 elements = array.getInitializers();
             }
-            for (ExpressionTree element : elements) {
+            for (var element : elements) {
                 if (element instanceof AnnotationTree nested
-                        && qualifiedName(nested.getAnnotationType()).equals(DEPENDENCY)) {
-                    readDependency(nested);
+                        && qualifiedName(nested.getAnnotationType()).equals(role.annotation)) {
+                    readDeclaration(role, nested);
                 } else {
-                    problems.add(Problem.error(locationOf(element),
-                            "@Dependency.List must contain @Dependency annotations, found: " + sourceText(element)));
+                    problems.add(Problem.error(locationOf(element), "@" + role.simpleName + ".List must contain @"
+                            + role.simpleName + " annotations, found: " + sourceText(element)));
                 }
             }
         }

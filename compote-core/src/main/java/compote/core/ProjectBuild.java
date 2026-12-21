@@ -1,14 +1,13 @@
 package compote.core;
 
+import compote.core.ModuleConfig.Declaration;
 import compote.core.resolve.ArtifactStore;
-import compote.core.resolve.Coordinates;
 import compote.core.resolve.DependencyResolver;
 import compote.core.resolve.DependencyResolver.Resolution;
 import compote.core.resolve.DependencyResolver.Root;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import javax.annotation.processing.Processor;
 
 /** Builds the project rooted at a directory. */
 public final class ProjectBuild {
@@ -26,54 +25,52 @@ public final class ProjectBuild {
     }
 
     /**
-     * Reads the module configuration, resolves its dependencies and compiles the main sources.
+     * Reads the module configuration, resolves its dependencies and extensions, and compiles the
+     * main sources.
      *
      * @throws BuildException with the file, line and cause of every error found
      */
     public CompileResult compile() {
-        Problems problems = new Problems();
-        ModuleConfig config = new ModuleInfoReader().read(layout.moduleInfo());
-        Resolution resolution = resolve(roots(config, problems), problems);
+        var problems = new Problems();
+        var config = new ModuleInfoReader().read(layout.moduleInfo());
+        Resolution dependencies;
+        Resolution extensionArtifacts;
+        try (var store = new ArtifactStore(settings)) {
+            dependencies = resolve(store, config.dependencies(), problems);
+            extensionArtifacts = resolve(store, config.extensions(), problems);
+        }
         problems.throwIfErrors();
 
-        List<Extensions.Extension> extensions = Extensions.activeIn(config);
-        List<ShippedModule> shipped = new ArrayList<>();
+        var shippedExtensions = Extensions.shippedActiveIn(config);
+        var extensions = new ArrayList<>(shippedExtensions);
+        extensions.addAll(Extensions.declared(config.extensions(), extensionArtifacts.artifacts(), problems));
+        var shipped = new ArrayList<ShippedModule>();
         shipped.add(ShippedModule.api());
-        extensions.forEach(extension -> shipped.add(extension.module()));
-        ModulePath modulePath = ModulePath.of(config, shipped, resolution.artifacts(), problems);
+        shippedExtensions.forEach(extension -> shipped.add(ShippedModule.named(extension.annotationModule())));
+        var modulePath = ModulePath.of(config, shipped, dependencies.artifacts(), problems);
         ModulePathCheck.check(config, modulePath, problems);
         problems.throwIfErrors();
 
-        List<Path> sources = layout.mainSources();
-        List<Processor> processors = extensions.stream().map(extension -> extension.provider().get()).toList();
+        var sources = layout.mainSources();
         new ModuleCompiler().compile(
-                new CompileSpec(modulePath.compilePath(), sources, layout.mainClasses(), processors), problems);
+                new CompileSpec(config.name(), modulePath.compilePath(), sources, layout.mainClasses(), extensions),
+                problems);
         problems.throwIfErrors();
 
-        List<Path> runtimeModulePath = new ArrayList<>();
+        var runtimeModulePath = new ArrayList<Path>();
         runtimeModulePath.add(layout.mainClasses());
         runtimeModulePath.addAll(modulePath.runtimePath());
-        return new CompileResult(config.name(), layout.mainClasses(), sources.size(), resolution.artifacts().size(),
+        return new CompileResult(config.name(), layout.mainClasses(), sources.size(), dependencies.artifacts().size(),
                 runtimeModulePath, problems.list());
     }
 
-    private static List<Root> roots(ModuleConfig config, Problems problems) {
-        List<Root> roots = new ArrayList<>();
-        for (ModuleConfig.DeclaredDependency dependency : config.dependencies()) {
-            try {
-                roots.add(new Root(Coordinates.parse(dependency.coordinates()), dependency.location()));
-            } catch (IllegalArgumentException e) {
-                problems.add(Problem.error(dependency.location(), e.getMessage()));
-            }
-        }
-        return roots;
-    }
-
-    private Resolution resolve(List<Root> roots, Problems problems) {
-        try (ArtifactStore store = new ArtifactStore(settings)) {
-            Resolution resolution = new DependencyResolver(store).resolve(roots);
-            problems.addAll(resolution.problems());
-            return resolution;
-        }
+    /** Resolves {@code declarations}, which {@link ModuleInfoReader} already checked. */
+    private static Resolution resolve(ArtifactStore store, List<Declaration> declarations, Problems problems) {
+        var roots = declarations.stream()
+                .map(declaration -> new Root(declaration.coordinates(), declaration.location()))
+                .toList();
+        var resolution = new DependencyResolver(store).resolve(roots);
+        problems.addAll(resolution.problems());
+        return resolution;
     }
 }

@@ -19,17 +19,18 @@ Running one module's tests with `-pl` needs the other modules installed in `~/.m
 
 ## Layout
 
-- `compote-api`: annotations for users (`@Dependency`), zero third-party dependency. Users write `requires static compote.api`.
-- `compote-core`: `ModuleInfoReader` (parse only), `ModuleCompiler` (fresh in-process `JavacTask` from a `CompileSpec`), `ModulePathCheck` (`requires` against resolved modules), `ProjectBuild` (facade, owns the `Problems` of a build). JDK dependencies only.
+- `compote-api`: annotations for users (`@Dependency`, `@Extension`) and the extension SPI (`compote.api.spi`: `CompoteExtension`, `Compilation`), JDK modules only. Users write `requires static compote.api`.
+- `compote-core`: `ModuleInfoReader` (parse only; annotation-to-role table, checks coordinates once for every role), `ModuleCompiler` (fresh in-process `JavacTask` from a `CompileSpec`), `ModulePathCheck` (`requires` against resolved modules), `ProjectBuild` (facade, owns the `Problems` of a build). JDK dependencies only.
 - `compote-core/.../resolve`: dependency resolution. `ArtifactStore` (local repository plus SHA-1 checked downloads), `PomResolver` (effective POMs), `ProfileActivation`, `MavenVersion` (Maven's version order), `DependencyResolver` (graph, highest version wins).
-- `compote-indexed`: example extension shipped with Compote. `IndexedProcessor` writes `<module>.IndexedClasses` as bytecode (ClassFile API, `Filer.createClassFile`) in the first round; it installs `IndexedValidator`, a `TaskListener` that checks classes after `ANALYZE`.
+- `compote-indexed` (annotations, zero dependency) and `compote-indexed-processor` (the extension): example extension shipped with Compote. `IndexedExtension` adds `IndexedProcessor`, which writes `<module>.IndexedClasses` as bytecode (ClassFile API, `Filer.createClassFile`) in the first round, and `IndexedValidator`, a `TaskListener` that checks classes after `ANALYZE`.
 - `compote-cli`: `compote.cli.Main`, plus `DependencyParityTest`.
-- Extensions shipped with Compote are `Processor` services on Compote's module path (`Extensions`); one is active in a module that `requires` the extension's module, which then sits on that module's compile path (and runtime path only without `static`). javac discovers no processor by itself: `ModuleCompiler` always passes the list, possibly empty, with `JavacTask.setProcessors`. `ShippedModule` locates compote.api and extensions and reads their module name from the descriptor.
+- Extensions (`Extensions`): an extension module `provides compote.api.spi.CompoteExtension`; its annotations live in another module, the one projects require. A shipped extension sits in Compote's own layer and is active in a module that requires its `annotationModule()`, which `ShippedModule` then puts on the compile path (runtime path only without `static`). A third-party one is declared with `@Extension("g:a:v")`, resolved, and loaded with its dependencies into a `ModuleLayer` child of Compote's; modules Compote already holds come from Compote. Extension modules never reach the project's module path. `ModuleCompiler` calls `install(Compilation)` on each, then always passes the collected processors, possibly none, with `JavacTask.setProcessors`.
 - Projects use Maven's source layout; Compote writes to `build/`, never `target/`, so Maven and Compote never clean each other's output.
 
 ## Rules
 
 - Public JDK APIs only: no `com.sun.tools.javac.*`, no AST modification. Read trees with `com.sun.source`; change behaviour by generating bytecode with `java.lang.classfile` (the user prefers bytecode over generated Java source).
+- Java style: prefer a `record` to a class whenever possible; declare local variables with `var` whenever possible.
 - Every error names file, line and cause: throw `BuildException` with `Problem`s.
 - Each module declares its external dependencies twice, in `pom.xml` and with `@Dependency` in `module-info.java`; `DependencyParityTest` fails when they differ (test scope and Compote's own modules excepted).
 - Reproducible output: fixed, ordered javac options; sorted inputs.
@@ -47,3 +48,4 @@ Running one module's tests with `-pl` needs the other modules installed in `~/.m
 - A field with a `ConstantValue` attribute in such a generated class is a constant variable for javac: usable as a `case` label and folded into callers.
 - `JavacTask.instance(processingEnvironment).addTaskListener(...)` from a processor's `init` registers a listener on Compote's in-process task; processors given with `setProcessors` run on JDK 25 without any `-proc` option.
 - `JavacTask.setProcessors(List.of())` turns off processor discovery (module path and processor path alike), so no `-proc:none` is needed; `JavacTask.parse()` never runs processors.
+- A `TaskListener` also gets an `ANALYZE` event for `module-info.java`: its type element is a pseudo class named `module-info`, for which `Trees.getTree` returns null.

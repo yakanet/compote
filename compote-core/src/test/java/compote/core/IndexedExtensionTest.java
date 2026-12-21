@@ -39,17 +39,12 @@ class IndexedExtensionTest {
     @TempDir
     Path dir;
 
-    /** compote.core does not read compote.indexed, so the test names the class instead of using a literal. */
-    private static ShippedModule indexedModule() throws ClassNotFoundException {
-        return ShippedModule.of(Class.forName("compote.indexed.Indexed"));
-    }
-
     private Problem firstProblem(TestProject project) {
         return assertThrows(BuildException.class, () -> new ProjectBuild(project.root()).compile()).problems().getFirst();
     }
 
     @Test
-    void generatesIndexUsableByTheModuleWithoutRuntimeDependency() throws IOException, ClassNotFoundException {
+    void generatesIndexUsableByTheModuleWithoutRuntimeDependency() throws IOException {
         TestProject project = new TestProject(dir)
                 .moduleInfo(MODULE_INFO)
                 .file("src/main/java/demo/Main.java", MAIN)
@@ -82,7 +77,7 @@ class IndexedExtensionTest {
         assertEquals(List.of(), result.problems());
         assertEquals("demo.model.World\ndemo.plugins.Hello\ndemo.plugins.Hello$Nested",
                 TestJava.run(result.runtimeModulePath(), "demo.app/demo.Main"));
-        assertFalse(result.runtimeModulePath().contains(indexedModule().location()),
+        assertFalse(result.runtimeModulePath().contains(ShippedModule.named("compote.indexed").location()),
                 result.runtimeModulePath().toString());
         ClassModel index = ClassFile.of().parse(result.classes().resolve("demo/app/IndexedClasses.class"));
         List<String> calls = index.methods().stream()

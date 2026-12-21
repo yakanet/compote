@@ -1,9 +1,9 @@
-package compote.indexed;
+package compote.indexed.processor;
 
 import com.sun.source.util.TaskEvent;
 import com.sun.source.util.TaskListener;
 import com.sun.source.util.Trees;
-import javax.annotation.processing.ProcessingEnvironment;
+import compote.indexed.Indexed;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
@@ -13,20 +13,14 @@ import javax.tools.Diagnostic;
  * Checks each class once javac has analyzed it: an {@code @Indexed} class must be concrete,
  * since the index promises classes that can be instantiated.
  */
-final class IndexedValidator implements TaskListener {
-
-    private final Trees trees;
-
-    IndexedValidator(ProcessingEnvironment environment) {
-        this.trees = Trees.instance(environment);
-    }
+record IndexedValidator(Trees trees) implements TaskListener {
 
     @Override
     public void finished(TaskEvent event) {
         if (event.getKind() != TaskEvent.Kind.ANALYZE || event.getTypeElement() == null) {
             return;
         }
-        TypeElement type = event.getTypeElement();
+        var type = event.getTypeElement();
         if (type.getAnnotation(Indexed.class) != null && !isConcrete(type)) {
             trees.printMessage(Diagnostic.Kind.ERROR, "@Indexed classes must be concrete classes",
                     trees.getTree(type), event.getCompilationUnit());

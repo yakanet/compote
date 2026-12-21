@@ -164,17 +164,6 @@ class DependencyResolverTest {
     }
 
     @Test
-    void reportsDuplicateDeclarationsAndUnsupportedVersions() {
-        repository.library("org.example:lib:1", "");
-
-        List<String> messages = resolve("org.example:lib:1", "org.example:lib:2", "org.example:snap:1.0-SNAPSHOT")
-                .problems().stream().map(Problem::message).toList();
-
-        assertEquals(List.of("org.example:lib is declared twice", "SNAPSHOT versions are not supported: 1.0-SNAPSHOT"),
-                messages);
-    }
-
-    @Test
     void resolvesFromTheLocalRepositoryWithoutRemote() {
         repository.library("org.example:lib:1", dependencies(dependency("org.example:core:1", "")));
         repository.library("org.example:core:1", "");

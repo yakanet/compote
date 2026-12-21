@@ -29,7 +29,7 @@ public final class TestJava {
     /** Runs {@code module/mainClass} in a separate JVM and returns its standard output, lines joined. */
     public static String run(List<Path> modulePath, String moduleAndMainClass) {
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
-        String path = modulePath.stream().map(Path::toString).collect(Collectors.joining(File.pathSeparator));
+        String path = joined(modulePath);
         try {
             Process process = new ProcessBuilder(List.of(java.toString(), "--module-path", path, "-m", moduleAndMainClass))
                     .redirectErrorStream(true)
@@ -50,6 +50,11 @@ public final class TestJava {
 
     /** Compiles {@code sources} (relative path to content, module-info.java included) into a jar. */
     public static byte[] moduleJar(Path workDir, Map<String, String> sources) {
+        return moduleJar(workDir, List.of(), sources);
+    }
+
+    /** Compiles {@code sources} against the jars and directories of {@code modulePath} into a jar. */
+    public static byte[] moduleJar(Path workDir, List<Path> modulePath, Map<String, String> sources) {
         try {
             Path src = workDir.resolve("src");
             Path classes = workDir.resolve("classes");
@@ -62,6 +67,9 @@ public final class TestJava {
             }
             JavaCompiler compiler = Javac.systemCompiler();
             List<String> arguments = new ArrayList<>(List.of("-d", classes.toString()));
+            if (!modulePath.isEmpty()) {
+                arguments.addAll(List.of("--module-path", joined(modulePath)));
+            }
             files.forEach(file -> arguments.add(file.toString()));
             assertEquals(0, compiler.run(null, null, null, arguments.toArray(String[]::new)), "library compilation failed");
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -76,5 +84,9 @@ public final class TestJava {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    private static String joined(List<Path> modulePath) {
+        return modulePath.stream().map(Path::toString).collect(Collectors.joining(File.pathSeparator));
     }
 }

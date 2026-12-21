@@ -11,5 +11,5 @@
   </parent>
 
   <artifactId>compote-indexed</artifactId>
-  <description>Example extension: @Indexed classes listed by a class generated at compile time, without reflection.</description>
+  <description>Annotations of the example extension: @Indexed classes listed by a class generated at compile time, without reflection.</description>
 </project>

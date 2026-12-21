@@ -1,8 +1,7 @@
-package compote.indexed;
+package compote.indexed.processor;
 
-import com.sun.source.util.JavacTask;
+import compote.indexed.Indexed;
 import java.io.IOException;
-import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.attribute.SignatureAttribute;
@@ -14,7 +13,6 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import javax.annotation.processing.AbstractProcessor;
-import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.Element;
@@ -28,10 +26,9 @@ import javax.tools.Diagnostic;
 
 /**
  * Generates {@code <module name>.IndexedClasses} as bytecode, in the first round, so that the
- * module's own sources can use it. Also installs {@link IndexedValidator}, which checks the
- * indexed classes once they are analyzed.
+ * module's own sources can use it.
  */
-public final class IndexedProcessor extends AbstractProcessor {
+final class IndexedProcessor extends AbstractProcessor {
 
     private static final String INDEX_CLASS = "IndexedClasses";
 
@@ -39,12 +36,6 @@ public final class IndexedProcessor extends AbstractProcessor {
     private static final String CLASSES_SIGNATURE = "()Ljava/util/List<Ljava/lang/Class<*>;>;";
 
     private boolean generated;
-
-    @Override
-    public synchronized void init(ProcessingEnvironment environment) {
-        super.init(environment);
-        JavacTask.instance(environment).addTaskListener(new IndexedValidator(environment));
-    }
 
     @Override
     public Set<String> getSupportedAnnotationTypes() {
@@ -58,26 +49,26 @@ public final class IndexedProcessor extends AbstractProcessor {
 
     @Override
     public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment round) {
-        TypeElement annotation = processingEnv.getElementUtils().getTypeElement(Indexed.class.getCanonicalName());
+        var annotation = processingEnv.getElementUtils().getTypeElement(Indexed.class.getCanonicalName());
         if (round.processingOver() || annotation == null) {
             return false;
         }
-        List<TypeElement> indexed = ElementFilter.typesIn(round.getElementsAnnotatedWith(annotation)).stream()
+        var indexed = ElementFilter.typesIn(round.getElementsAnnotatedWith(annotation)).stream()
                 .sorted(Comparator.comparing(this::binaryName))
                 .toList();
         if (generated) {
-            for (TypeElement type : indexed) {
+            for (var type : indexed) {
                 error(type, "@Indexed class generated after the index was written is not indexed");
             }
             return false;
         }
         generated = true;
-        ModuleElement module = moduleOf(round);
+        var module = moduleOf(round);
         if (module == null || module.isUnnamed()) {
             return false;
         }
-        boolean accessible = true;
-        for (TypeElement type : indexed) {
+        var accessible = true;
+        for (var type : indexed) {
             if (!isAccessible(type)) {
                 error(type, "@Indexed classes must be public, and nested ones static members of public classes");
                 accessible = false;
@@ -90,8 +81,8 @@ public final class IndexedProcessor extends AbstractProcessor {
     }
 
     private ModuleElement moduleOf(RoundEnvironment round) {
-        for (Element root : round.getRootElements()) {
-            ModuleElement module = processingEnv.getElementUtils().getModuleOf(root);
+        for (var root : round.getRootElements()) {
+            var module = processingEnv.getElementUtils().getModuleOf(root);
             if (module != null) {
                 return module;
             }
@@ -115,16 +106,16 @@ public final class IndexedProcessor extends AbstractProcessor {
     }
 
     private void writeIndex(ModuleElement module, List<TypeElement> indexed) {
-        String moduleName = module.getQualifiedName().toString();
-        String className = moduleName + "." + INDEX_CLASS;
-        byte[] bytes = indexClass(className, indexed);
-        List<String> errors = ClassFile.of().verify(bytes).stream().map(VerifyError::getMessage).toList();
+        var moduleName = module.getQualifiedName().toString();
+        var className = moduleName + "." + INDEX_CLASS;
+        var bytes = indexClass(className, indexed);
+        var errors = ClassFile.of().verify(bytes).stream().map(VerifyError::getMessage).toList();
         if (!errors.isEmpty()) {
             processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR,
                     "generated " + className + " does not verify: " + errors);
             return;
         }
-        try (OutputStream out = processingEnv.getFiler()
+        try (var out = processingEnv.getFiler()
                 .createClassFile(moduleName + "/" + className, indexed.toArray(Element[]::new))
                 .openOutputStream()) {
             out.write(bytes);
@@ -138,7 +129,7 @@ public final class IndexedProcessor extends AbstractProcessor {
      * {@code public static List<Class<?>> classes()} returning {@code List.of(A.class, B.class, ...)}.
      */
     private byte[] indexClass(String className, List<TypeElement> indexed) {
-        int major = ClassFileFormatVersion.valueOf(processingEnv.getSourceVersion().runtimeVersion()).major();
+        var major = ClassFileFormatVersion.valueOf(processingEnv.getSourceVersion().runtimeVersion()).major();
         return ClassFile.of().build(ClassDesc.of(className), builder -> builder
                 .withVersion(major, 0)
                 .withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL | ClassFile.ACC_SUPER)
