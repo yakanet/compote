@@ -1,0 +1,31 @@
+package compote.core;
+
+import java.util.List;
+
+/**
+ * The configuration of one module, as declared in its {@code module-info.java}.
+ *
+ * @param name         the module name
+ * @param location     where the module is declared
+ * @param requires     the {@code requires} directives, in source order
+ * @param dependencies the {@code @Dependency} declarations, in source order
+ */
+public record ModuleConfig(
+        String name,
+        SourceLocation location,
+        List<Requirement> requires,
+        List<DeclaredDependency> dependencies) {
+
+    public ModuleConfig {
+        requires = List.copyOf(requires);
+        dependencies = List.copyOf(dependencies);
+    }
+
+    /** A {@code requires} directive. */
+    public record Requirement(String moduleName, boolean isStatic, boolean isTransitive, SourceLocation location) {
+    }
+
+    /** A Maven dependency declared with {@code @Dependency}. */
+    public record DeclaredDependency(String coordinates, SourceLocation location) {
+    }
+}

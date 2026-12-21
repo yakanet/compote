@@ -1,0 +1,11 @@
+#!/bin/sh
+# Development launcher: runs the CLI from the Maven build output.
+# Build it first with: mvn -q compile
+root=$(cd "$(dirname "$0")/.." && pwd)
+java_cmd=java
+if [ -n "$JAVA_HOME" ]; then
+  java_cmd="$JAVA_HOME/bin/java"
+fi
+exec "$java_cmd" \
+  --module-path "$root/compote-api/target/classes:$root/compote-core/target/classes:$root/compote-cli/target/classes" \
+  -m compote.cli/compote.cli.Main "$@"

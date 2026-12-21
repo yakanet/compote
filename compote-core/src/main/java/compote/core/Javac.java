@@ -1,0 +1,40 @@
+package compote.core;
+
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Locale;
+import javax.tools.DiagnosticListener;
+import javax.tools.JavaCompiler;
+import javax.tools.JavaFileObject;
+import javax.tools.StandardJavaFileManager;
+import javax.tools.ToolProvider;
+
+/** Access to the JDK's compiler, which Compote runs in its own process. */
+final class Javac {
+
+    private Javac() {
+    }
+
+    static JavaCompiler systemCompiler() {
+        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+        if (compiler == null) {
+            throw new IllegalStateException(Compote.NAME + " needs a JDK, not a JRE: no system Java compiler found in "
+                    + System.getProperty("java.home"));
+        }
+        return compiler;
+    }
+
+    /**
+     * Options shared by every javac task, parsing included: the language level must be the same
+     * when reading module-info.java and when compiling.
+     */
+    static List<String> baseOptions() {
+        return List.of("--release", String.valueOf(Compote.JAVA_RELEASE), "-encoding", "UTF-8", "-proc:none");
+    }
+
+    /** A file manager with a fixed locale and charset, so that output does not depend on the machine. */
+    static StandardJavaFileManager fileManager(
+            JavaCompiler compiler, DiagnosticListener<? super JavaFileObject> listener) {
+        return compiler.getStandardFileManager(listener, Locale.ROOT, StandardCharsets.UTF_8);
+    }
+}
