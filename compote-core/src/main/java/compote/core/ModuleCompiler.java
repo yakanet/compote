@@ -1,5 +1,6 @@
 package compote.core;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.io.UncheckedIOException;
@@ -7,35 +8,28 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 import javax.tools.JavaCompiler;
 import javax.tools.StandardJavaFileManager;
 
-/** Compiles the main sources of one module with a fresh in-process javac task. */
+/** Compiles one module with a fresh in-process javac task. */
 public final class ModuleCompiler {
 
-    /**
-     * Compiles the module into {@link ProjectLayout#mainClasses()}, which is emptied first.
-     *
-     * @param extraProblems problems found before compiling, reported with javac's
-     * @throws BuildException if javac reports an error
-     */
-    public CompileResult compile(ProjectLayout layout, ModuleConfig config, List<Problem> extraProblems) {
-        List<Path> sources = layout.mainSources();
-        Path classes = layout.mainClasses();
-        FileTrees.deleteRecursively(classes);
-        List<Problem> problems = new ArrayList<>(extraProblems);
+    /** Compiles {@code spec}, adding javac's diagnostics to {@code problems}. */
+    public void compile(CompileSpec spec, Problems problems) {
+        FileTrees.deleteRecursively(spec.classes());
         StringWriter otherOutput = new StringWriter();
-        boolean success;
         JavaCompiler compiler = Javac.systemCompiler();
+        boolean success;
         try (StandardJavaFileManager files = Javac.fileManager(compiler, null)) {
-            Files.createDirectories(classes);
+            Files.createDirectories(spec.classes());
             success = compiler.getTask(
                             otherOutput,
                             files,
                             diagnostic -> problems.add(JavacDiagnostics.toProblem(diagnostic)),
-                            options(classes),
+                            options(spec),
                             null,
-                            files.getJavaFileObjectsFromPaths(sources))
+                            files.getJavaFileObjectsFromPaths(spec.sources()))
                     .call();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -44,16 +38,16 @@ public final class ModuleCompiler {
         if (!other.isEmpty()) {
             problems.add(new Problem(Problem.Severity.NOTE, null, other));
         }
-        if (!success || problems.stream().anyMatch(Problem::isError)) {
-            throw new BuildException(problems);
+        if (!success) {
+            problems.add(Problem.error(null, "compilation failed"));
         }
-        return new CompileResult(config.name(), classes, sources.size(), problems);
     }
 
     /** javac options; fixed and ordered, so that the same sources always give the same class files. */
-    private static List<String> options(Path classes) {
+    private static List<String> options(CompileSpec spec) {
         List<String> options = new ArrayList<>(Javac.baseOptions());
-        options.addAll(List.of("--module-path", CompoteApi.location().toString(), "-d", classes.toString()));
+        String modulePath = spec.modulePath().stream().map(Path::toString).collect(Collectors.joining(File.pathSeparator));
+        options.addAll(List.of("--module-path", modulePath, "-d", spec.classes().toString()));
         return options;
     }
 }

@@ -83,6 +83,9 @@ public final class Main {
         try {
             CompileResult result = new ProjectBuild(project).compile();
             report(result.problems());
+            if (result.dependencyCount() > 0) {
+                out.printf("resolved %d dependencies%n", result.dependencyCount());
+            }
             out.printf("compiled %s: %d source files -> %s%n",
                     result.moduleName(), result.sourceCount(), Problem.displayPath(result.classes(), workingDirectory));
             return OK;

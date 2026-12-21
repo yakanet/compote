@@ -15,11 +15,13 @@ mvn -B -q compile && bin/compote compile -C <project-dir>   # dev launcher, runs
 ```
 
 Running one module's tests with `-pl` needs the other modules installed in `~/.m2`; prefer a full `mvn verify`.
+`GuavaFromMavenCentralTest` (tag `network`) downloads from Maven Central into `~/.m2`; skip it offline with `-DexcludedGroups=network`. Every other resolution test uses a repository on disk (`TestRepository`, `file:` URI).
 
 ## Layout
 
 - `compote-api`: annotations for users (`@Dependency`), zero third-party dependency. Users write `requires static compote.api`.
-- `compote-core`: `ModuleInfoReader` (parse only), `ModuleCompiler` (fresh in-process `JavacTask`), `ProjectBuild` (facade).
+- `compote-core`: `ModuleInfoReader` (parse only), `ModuleCompiler` (fresh in-process `JavacTask` from a `CompileSpec`), `ModulePathCheck` (`requires` against resolved modules), `ProjectBuild` (facade, owns the `Problems` of a build). JDK dependencies only.
+- `compote-core/.../resolve`: dependency resolution. `ArtifactStore` (local repository plus SHA-1 checked downloads), `PomResolver` (effective POMs), `ProfileActivation`, `MavenVersion` (Maven's version order), `DependencyResolver` (graph, highest version wins).
 - `compote-cli`: `compote.cli.Main`, plus `DependencyParityTest`.
 - Projects use Maven's source layout; Compote writes to `build/`, never `target/`, so Maven and Compote never clean each other's output.
 
@@ -29,6 +31,8 @@ Running one module's tests with `-pl` needs the other modules installed in `~/.m
 - Every error names file, line and cause: throw `BuildException` with `Problem`s.
 - Each module declares its external dependencies twice, in `pom.xml` and with `@Dependency` in `module-info.java`; `DependencyParityTest` fails when they differ (test scope and Compote's own modules excepted).
 - Reproducible output: fixed, ordered javac options; sorted inputs.
+- All I/O (downloads, file trees, processes) runs on virtual threads by default: `Executors.newVirtualThreadPerTaskExecutor()`, with a `Semaphore` to bound connections per remote host.
+- Dependency resolution is Compote's own, JDK only (decision D8): highest version wins, a direct `@Dependency` always wins; any POM construct it does not handle is an error naming the POM and line, never a silent guess.
 - When javac's behaviour is uncertain, write a small runnable probe in the scratchpad before relying on it, then record the finding below.
 - Work one plan step at a time: code, run `mvn -B verify`, summarize, stop for the user's review.
 

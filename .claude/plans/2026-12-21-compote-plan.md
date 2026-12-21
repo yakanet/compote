@@ -1,6 +1,6 @@
 # Compote : plan et décisions d'architecture
 
-Statut : validé le 2026-12-21. Étape 1 faite.
+Statut : validé le 2026-12-21. Étapes 1 et 2 faites.
 
 ## 0. Vision
 
@@ -66,12 +66,17 @@ Ce que Compote fait différemment :
 - **Réutiliser `~/.m2/repository`** (pas de re-téléchargement, cohérent avec le bootstrap Maven), avec Maven Central comme seul dépôt distant en v1.
 - Pas de lecture de `settings.xml` en v1 (miroirs, proxy, auth) : il faudrait `maven-settings-builder` et ses dépendances. À ajouter si un miroir d'entreprise devient nécessaire.
 
-### D8. Pile Maven Resolver (étape 2)
-- **Maven Resolver 2.x**, avec `maven-resolver-supplier-mvn3` (pas de Sisu ni de Guice), `maven-resolver-transport-jdk` (`java.net.http`, donc pas d'Apache HttpClient) et `slf4j-nop`, pour faire taire SLF4J que le résolveur impose.
-- Le risque principal est l'absence d'`Automatic-Module-Name` ou des split packages dans la pile (`maven-model-builder`, `plexus-*`). C'est la première chose testée à l'étape 2. Les alternatives que je proposerai si ça échoue, de la plus proche à la plus éloignée :
-  1. Lancer Compote lui-même sur le classpath (le code utilisateur reste compilé sur le module path). Cela casse l'idée d'un `module-info` pour `compote-core`.
-  2. Fusionner la pile du résolveur en un seul JAR « automatic module » au bootstrap. Ce n'est pas une réécriture de l'algorithme, juste du reconditionnement.
-  3. MIMA, un wrapper de Maven Resolver, à évaluer.
+### D8. DÉCIDÉ : résolveur maison, sans Maven Resolver (option D)
+
+Contrainte d'origine « Maven Resolver, ne pas réécrire d'algorithme de résolution » levée par l'utilisateur le 2026-12-21, après les sondes :
+- Maven Resolver 2.0.27 avec `supplier-mvn3` (27 JAR) ou `supplier-mvn4` (37 JAR, Maven 4.0.0-rc-7) : split packages (`org.apache.maven.model.merge`, `org.apache.maven.artifact.repository.metadata`), la pile ne se résout pas sur le module path. MIMA : mêmes JAR, même échec.
+- Le coeur de Maven Resolver seul (12 JAR) passe, mais il faudrait écrire la lecture des POM ; jresolve passe mais ne vérifie pas les checksums et ne garantit pas les choix de version de Maven.
+
+Ce que Compote fait, avec le JDK seul (`java.net.http`, `java.xml`, virtual threads) :
+- disposition des dépôts Maven, cache partagé `~/.m2/repository` (ou `-Dmaven.repo.local`), Maven Central comme dépôt distant ; téléchargements vérifiés par SHA-1, écriture atomique ;
+- lecture pragmatique des POM, comme Gradle : parents, propriétés, `dependencyManagement` et import de BOM, scopes, dépendances optionnelles, exclusions, profils actifs par défaut ou activés par JDK ou par propriété ; tout ce qui n'est pas géré (intervalles de versions, SNAPSHOT, relocations, propriétés inconnues) est une erreur avec le POM et la ligne ;
+- **règle de conflit : la version la plus haute l'emporte, et une déclaration directe (`@Dependency`) l'emporte toujours** ; comparaison des versions selon les règles de Maven (`ComparableVersion`).
+- Plus tard : tests différentiels contre Maven Resolver (en scope test seulement) sur un corpus d'artefacts populaires ; écarts voulus documentés.
 
 ### D9. Exécution (`compote run`) et tests (`compote test`)
 - **`run` dans une JVM séparée** (`java --module-path ... -m module/Main`) : `System.exit`, stdin, options JVM et fuites de threads restent isolés. Une `ModuleLayer` in-process serait plus rapide mais fuirait.
@@ -239,9 +244,16 @@ Les tests d'intégration créent de petits projets dans `@TempDir`, appellent l'
 ## 6. Étapes
 
 1. **`compote compile` sans dépendance.** Squelette Maven des quatre modules, lecteur de config (`JavacTask.parse`, positions via `SourcePositions` et `LineMap`), compilation dans une nouvelle `JavacTask`, diagnostics `fichier:ligne: cause`. Tests : compilation OK, erreur de syntaxe, `module-info.java` absent, valeur non littérale.
-2. **`@Dependency` et résolution.** Maven Resolver, puis vérification sur le module path (D8). Contrôle de cohérence entre `requires` et dépendances. Tests : Guava se résout et compile, dépendance introuvable. Ajout du test de parité pom/module-info. Reporté de la revue de l'étape 1 : `ModuleCompiler` reçoit une spec de compilation (entrées du module path dont `compote.api`, sources, sorties) au lieu de construire ses entrées ; un collecteur de problèmes tenu par `ProjectBuild` remplace le paramètre `extraProblems` ; une table « annotation -> rôle » quand `@TestDependency` arrive ; `bin/compote` lit le chemin d'exécution écrit par Maven ; réécrire le test qui attend l'avertissement « résolution non implémentée ». Pour D9 : les tests de Compote lisent `java.xml` (test de parité), à exprimer sans drapeaux Maven.
+2. **`@Dependency` et résolution.** Maven Resolver, puis vérification sur le module path (D8). Contrôle de cohérence entre `requires` et dépendances. Tests : Guava se résout et compile, dépendance introuvable. Ajout du test de parité pom/module-info. Reporté de la revue de l'étape 1 : `ModuleCompiler` reçoit une spec de compilation (entrées du module path dont `compote.api`, sources, sorties) au lieu de construire ses entrées ; un collecteur de problèmes tenu par `ProjectBuild` remplace le paramètre `extraProblems` ; une table « annotation -> rôle » quand `@TestDependency` arrive ; réécrire le test qui attend l'avertissement « résolution non implémentée ». Pour D9 : les tests de Compote lisent `java.xml` (test de parité), à exprimer sans drapeaux Maven.
 3. **`@Indexed`.** Processor qui génère une classe listant des littéraux `Foo.class`, sans `Class.forName`. Un `TaskListener` d'exemple valide les cibles (classe concrète, non anonyme).
 4. **API d'extension.** Extraction de `CompoteExtension` depuis l'étape 3, chargement par `ModuleLayer` (D6), `@Extension`.
+Reporté de la revue de l'étape 2 (à traiter quand l'étape concernée arrive) :
+- étape 4 : valider les coordonnées déclarées (forme, doublons, intervalles, SNAPSHOT) dans `ModuleInfoReader`, en un seul endroit pour `@Dependency`, `@TestDependency` et `@Extension` ; table « annotation -> rôle » ; les extensions deviennent des entrées du `ModulePath` (origine « extension »).
+- étape 5 : déplacer `Parallel` (et `Memo`) dans un paquet interne partagé de `compote.core`, pour toute I/O concurrente (copie des ressources, processus).
+- étape 6 : une unité « module » extraite de `ProjectBuild` ; `ArtifactStore` et `PomResolver` partagés par toute la session de build ; un `Problems` par module pour que les modules indépendants continuent ; décider comment se règlent deux déclarations directes contradictoires venant de deux modules ; ne plus mémoriser les échecs d'I/O une fois le store partagé.
+- étape 8 : rôle « test » des racines dans le même graphe que le main, pour que test et main aient les mêmes versions.
+- plus tard : release cible passée au résolveur (activation des profils) plutôt que la constante globale ; cache de la résolution dans `build/` ; dépendance de management copiée par POM effectif (mémoire sur les gros BOM) ; nombre de connexions par hôte (8 aujourd'hui, 16 à 32 possible avec HTTP/2, question de politesse envers Maven Central).
+
 4 bis. **Comptime.** `@Comptime`, validation dans le processor, évaluation isolée, swap du corps de méthode (D13). Tests (pour chacune des deux formes) : valeur présente dans le bytecode, calcul absent du binaire, initialiseur de champ non supporté, classe exécutable sans `compote.api`, méthode non statique ou avec paramètres, même instance renvoyée à chaque appel, type de retour non supporté, méthode comptime qui lève une exception (erreur avec fichier et ligne), même projet compilé par javac seul (calcul au runtime).
 5. **`run` et `package`.** Copie des ressources (dont `META-INF/services`), JAR reproductible (D10), `@MainClass` ou détection, distribution en dossier (D11).
 6. **Multi-module.** Détection (D4), tri topologique, cycles, une tâche par module (D5).

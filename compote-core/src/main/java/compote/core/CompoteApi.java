@@ -8,6 +8,9 @@ import java.security.CodeSource;
 /** Locates the compote.api module, which projects compile against. */
 final class CompoteApi {
 
+    /** The module's name; by convention it is the name of its package. */
+    static final String MODULE_NAME = Dependency.class.getPackageName();
+
     private CompoteApi() {
     }
 
