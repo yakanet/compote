@@ -16,6 +16,7 @@
 
   <modules>
     <module>compote-api</module>
+    <module>compote-indexed</module>
     <module>compote-core</module>
     <module>compote-cli</module>
   </modules>

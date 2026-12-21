@@ -29,7 +29,7 @@ final class Javac {
      * when reading module-info.java and when compiling.
      */
     static List<String> baseOptions() {
-        return List.of("--release", String.valueOf(Compote.JAVA_RELEASE), "-encoding", "UTF-8", "-proc:none");
+        return List.of("--release", String.valueOf(Compote.JAVA_RELEASE), "-encoding", "UTF-8");
     }
 
     /** A file manager with a fixed locale and charset, so that output does not depend on the machine. */

@@ -35,16 +35,19 @@ final class ModulePath {
     }
 
     /**
-     * compote.api, needed at runtime only when required without {@code static}, then every
-     * resolved jar. Two jars providing the same module are an error.
+     * The modules shipped with Compote, needed at runtime only when required without
+     * {@code static}, then every resolved jar. Two jars providing the same module are an error.
      */
-    static ModulePath of(ModuleConfig config, List<ResolvedArtifact> artifacts, Problems problems) {
+    static ModulePath of(ModuleConfig config, List<ShippedModule> shipped, List<ResolvedArtifact> artifacts,
+                         Problems problems) {
         List<Entry> entries = new ArrayList<>();
-        boolean apiAtRuntime = config.requires().stream()
-                .anyMatch(requirement -> requirement.moduleName().equals(CompoteApi.MODULE_NAME) && !requirement.isStatic());
-        entries.add(new Entry(CompoteApi.MODULE_NAME, CompoteApi.location(), Compote.NAME, null, false, true, apiAtRuntime));
         Map<String, Entry> byModule = new HashMap<>();
-        byModule.put(CompoteApi.MODULE_NAME, entries.getFirst());
+        for (ShippedModule module : shipped) {
+            boolean atRuntime = config.requirement(module.name()).filter(requirement -> !requirement.isStatic()).isPresent();
+            Entry entry = new Entry(module.name(), module.location(), Compote.NAME, null, false, true, atRuntime);
+            entries.add(entry);
+            byModule.put(entry.moduleName(), entry);
+        }
         for (ResolvedArtifact artifact : artifacts) {
             if (artifact.file() == null) {
                 continue;

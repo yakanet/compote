@@ -1,5 +1,6 @@
 package compote.core;
 
+import com.sun.source.util.JavacTask;
 import java.io.File;
 import java.io.IOException;
 import java.io.StringWriter;
@@ -23,14 +24,16 @@ public final class ModuleCompiler {
         boolean success;
         try (StandardJavaFileManager files = Javac.fileManager(compiler, null)) {
             Files.createDirectories(spec.classes());
-            success = compiler.getTask(
-                            otherOutput,
-                            files,
-                            diagnostic -> problems.add(JavacDiagnostics.toProblem(diagnostic)),
-                            options(spec),
-                            null,
-                            files.getJavaFileObjectsFromPaths(spec.sources()))
-                    .call();
+            JavacTask task = (JavacTask) compiler.getTask(
+                    otherOutput,
+                    files,
+                    diagnostic -> problems.add(JavacDiagnostics.toProblem(diagnostic)),
+                    options(spec),
+                    null,
+                    files.getJavaFileObjectsFromPaths(spec.sources()));
+            // An explicit list, even empty, turns off processor discovery on the module path.
+            task.setProcessors(spec.processors());
+            success = task.call();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }

@@ -1,6 +1,6 @@
 # Compote : plan et décisions d'architecture
 
-Statut : validé le 2026-12-21. Étapes 1 et 2 faites.
+Statut : validé le 2026-12-21. Étapes 1 à 3 faites.
 
 ## 0. Vision
 
@@ -246,6 +246,7 @@ Les tests d'intégration créent de petits projets dans `@TempDir`, appellent l'
 1. **`compote compile` sans dépendance.** Squelette Maven des quatre modules, lecteur de config (`JavacTask.parse`, positions via `SourcePositions` et `LineMap`), compilation dans une nouvelle `JavacTask`, diagnostics `fichier:ligne: cause`. Tests : compilation OK, erreur de syntaxe, `module-info.java` absent, valeur non littérale.
 2. **`@Dependency` et résolution.** Maven Resolver, puis vérification sur le module path (D8). Contrôle de cohérence entre `requires` et dépendances. Tests : Guava se résout et compile, dépendance introuvable. Ajout du test de parité pom/module-info. Reporté de la revue de l'étape 1 : `ModuleCompiler` reçoit une spec de compilation (entrées du module path dont `compote.api`, sources, sorties) au lieu de construire ses entrées ; un collecteur de problèmes tenu par `ProjectBuild` remplace le paramètre `extraProblems` ; une table « annotation -> rôle » quand `@TestDependency` arrive ; réécrire le test qui attend l'avertissement « résolution non implémentée ». Pour D9 : les tests de Compote lisent `java.xml` (test de parité), à exprimer sans drapeaux Maven.
 3. **`@Indexed`.** Processor qui génère une classe listant des littéraux `Foo.class`, sans `Class.forName`. Un `TaskListener` d'exemple valide les cibles (classe concrète, non anonyme).
+   Choix faits à l'étape 3 : l'index est la classe `<nom du module>.IndexedClasses` (méthode `classes()`, littéraux de classe triés par nom) ; une extension livrée avec Compote est un service `Processor` sur le module path de Compote, actif dans un module qui `requires` le module de l'extension ; le processor installe lui-même son `TaskListener` via `JavacTask.instance(...)`. L'étape 4 remplace ce contrat implicite par une API explicite.
 4. **API d'extension.** Extraction de `CompoteExtension` depuis l'étape 3, chargement par `ModuleLayer` (D6), `@Extension`.
 Reporté de la revue de l'étape 2 (à traiter quand l'étape concernée arrive) :
 - étape 4 : valider les coordonnées déclarées (forme, doublons, intervalles, SNAPSHOT) dans `ModuleInfoReader`, en un seul endroit pour `@Dependency`, `@TestDependency` et `@Extension` ; table « annotation -> rôle » ; les extensions deviennent des entrées du `ModulePath` (origine « extension »).

@@ -10,4 +10,6 @@ module compote.core {
     requires jdk.compiler;
 
     exports compote.core;
+
+    uses javax.annotation.processing.Processor;
 }

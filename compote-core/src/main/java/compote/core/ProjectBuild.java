@@ -8,6 +8,7 @@ import compote.core.resolve.DependencyResolver.Root;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import javax.annotation.processing.Processor;
 
 /** Builds the project rooted at a directory. */
 public final class ProjectBuild {
@@ -35,12 +36,18 @@ public final class ProjectBuild {
         Resolution resolution = resolve(roots(config, problems), problems);
         problems.throwIfErrors();
 
-        ModulePath modulePath = ModulePath.of(config, resolution.artifacts(), problems);
+        List<Extensions.Extension> extensions = Extensions.activeIn(config);
+        List<ShippedModule> shipped = new ArrayList<>();
+        shipped.add(ShippedModule.api());
+        extensions.forEach(extension -> shipped.add(extension.module()));
+        ModulePath modulePath = ModulePath.of(config, shipped, resolution.artifacts(), problems);
         ModulePathCheck.check(config, modulePath, problems);
         problems.throwIfErrors();
 
         List<Path> sources = layout.mainSources();
-        new ModuleCompiler().compile(new CompileSpec(modulePath.compilePath(), sources, layout.mainClasses()), problems);
+        List<Processor> processors = extensions.stream().map(extension -> extension.provider().get()).toList();
+        new ModuleCompiler().compile(
+                new CompileSpec(modulePath.compilePath(), sources, layout.mainClasses(), processors), problems);
         problems.throwIfErrors();
 
         List<Path> runtimeModulePath = new ArrayList<>();

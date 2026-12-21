@@ -1,6 +1,7 @@
 package compote.core;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * The configuration of one module, as declared in its {@code module-info.java}.
@@ -19,6 +20,11 @@ public record ModuleConfig(
     public ModuleConfig {
         requires = List.copyOf(requires);
         dependencies = List.copyOf(dependencies);
+    }
+
+    /** The {@code requires} directive naming {@code moduleName}, if any. */
+    public Optional<Requirement> requirement(String moduleName) {
+        return requires.stream().filter(requirement -> requirement.moduleName().equals(moduleName)).findFirst();
     }
 
     /** A {@code requires} directive. */
