@@ -70,7 +70,7 @@ class ProjectDependenciesTest {
                         """)
                 .file("src/main/java/demo/Main.java", MAIN);
 
-        CompileResult result = build().compile();
+        var result = build().compile();
 
         assertEquals(1, result.dependencyCount());
         assertEquals(List.of(), result.problems());
@@ -88,7 +88,7 @@ class ProjectDependenciesTest {
                 }
                 """);
 
-        Problem problem = firstProblem();
+        var problem = firstProblem();
 
         assertEquals(project.moduleInfoPath(), problem.location().file());
         assertEquals(3, problem.location().line());
@@ -103,7 +103,7 @@ class ProjectDependenciesTest {
                 }
                 """);
 
-        Problem problem = firstProblem();
+        var problem = firstProblem();
 
         assertEquals(2, problem.location().line());
         assertTrue(problem.message().startsWith("module demo.lib not found: no declared dependency provides it"),
@@ -121,9 +121,9 @@ class ProjectDependenciesTest {
                 }
                 """);
 
-        CompileResult result = build().compile();
+        var result = build().compile();
 
-        Problem warning = result.problems().getFirst();
+        var warning = result.problems().getFirst();
         assertFalse(warning.isError());
         assertEquals(3, warning.location().line());
         assertEquals("org.example:demo-lib:1.0 provides module demo.lib, which module-info.java does not require",
@@ -146,7 +146,7 @@ class ProjectDependenciesTest {
                 }
                 """);
 
-        Problem problem = firstProblem();
+        var problem = firstProblem();
 
         assertEquals(4, problem.location().line());
         assertEquals("module demo.lib is provided by both org.example:demo-lib:1.0 and org.example:demo-lib-copy:1.0",
@@ -164,7 +164,7 @@ class ProjectDependenciesTest {
                 }
                 """);
 
-        Problem problem = firstProblem();
+        var problem = firstProblem();
 
         assertEquals(3, problem.location().line());
         assertEquals("expected group:artifact:version, found: guava", problem.message());

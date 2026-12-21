@@ -1,7 +1,6 @@
 package compote.cli;
 
 import compote.core.BuildException;
-import compote.core.CompileResult;
 import compote.core.Compote;
 import compote.core.Problem;
 import compote.core.ProjectBuild;
@@ -9,8 +8,14 @@ import java.io.PrintStream;
 import java.nio.file.Path;
 import java.util.List;
 
-/** Entry point of the {@code compote} command. */
-public final class Main {
+/**
+ * Entry point of the {@code compote} command.
+ *
+ * @param out              where results go
+ * @param err              where problems and usage go
+ * @param workingDirectory the directory relative paths start from, made absolute
+ */
+public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
 
     static final int OK = 0;
     static final int BUILD_FAILED = 1;
@@ -27,26 +32,20 @@ public final class Main {
               -h, --help            show this help
             """.formatted(Compote.NAME);
 
-    private final PrintStream out;
-    private final PrintStream err;
-    private final Path workingDirectory;
-
-    Main(PrintStream out, PrintStream err, Path workingDirectory) {
-        this.out = out;
-        this.err = err;
-        this.workingDirectory = workingDirectory.toAbsolutePath().normalize();
+    public Main {
+        workingDirectory = workingDirectory.toAbsolutePath().normalize();
     }
 
-    public static void main(String[] args) {
+    static void main(String[] args) {
         System.exit(new Main(System.out, System.err, Path.of("")).run(args));
     }
 
     /** Runs the command and returns the process exit code. */
     int run(String... args) {
         String command = null;
-        Path project = workingDirectory;
+        var project = workingDirectory;
         for (int i = 0; i < args.length; i++) {
-            String arg = args[i];
+            var arg = args[i];
             switch (arg) {
                 case "-h", "--help" -> {
                     out.print(USAGE);
@@ -81,7 +80,7 @@ public final class Main {
 
     private int compile(Path project) {
         try {
-            CompileResult result = new ProjectBuild(project).compile();
+            var result = new ProjectBuild(project).compile();
             report(result.problems());
             if (result.dependencyCount() > 0) {
                 out.printf("resolved %d dependencies%n", result.dependencyCount());
@@ -98,7 +97,7 @@ public final class Main {
     }
 
     private void report(List<Problem> problems) {
-        for (Problem problem : problems) {
+        for (var problem : problems) {
             err.println(problem.format(workingDirectory));
         }
     }

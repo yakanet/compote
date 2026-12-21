@@ -30,7 +30,7 @@ public record Problem(Severity severity, SourceLocation location, String message
      * @param base directory that paths are shown relative to, when they are inside it
      */
     public String format(Path base) {
-        StringBuilder text = new StringBuilder();
+        var text = new StringBuilder();
         if (location != null) {
             text.append(displayPath(location.file(), base));
             if (location.hasLine()) {
@@ -43,7 +43,7 @@ public record Problem(Severity severity, SourceLocation location, String message
 
     /** {@code file} relative to {@code base} when it is inside it, unchanged otherwise. */
     public static Path displayPath(Path file, Path base) {
-        Path absoluteBase = base.toAbsolutePath().normalize();
+        var absoluteBase = base.toAbsolutePath().normalize();
         if (file.isAbsolute() && file.startsWith(absoluteBase)) {
             return absoluteBase.relativize(file);
         }

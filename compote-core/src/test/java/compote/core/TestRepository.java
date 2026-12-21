@@ -15,13 +15,7 @@ import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
 
 /** A Maven repository on disk, used as a remote repository through a {@code file:} URI. */
-public final class TestRepository {
-
-    private final Path root;
-
-    public TestRepository(Path root) {
-        this.root = root;
-    }
+public record TestRepository(Path root) {
 
     /** Settings that download from this repository into {@code localRepository}. */
     public ResolverSettings settings(Path localRepository) {
@@ -30,7 +24,7 @@ public final class TestRepository {
 
     /** Publishes a POM declaring {@code coordinates}; {@code body} goes inside {@code <project>}. */
     public TestRepository pom(String coordinates, String body) {
-        String[] parts = coordinates.split(":");
+        var parts = coordinates.split(":");
         return rawPom(coordinates, """
                 <?xml version="1.0" encoding="UTF-8"?>
                 <project>
@@ -50,12 +44,12 @@ public final class TestRepository {
 
     /** Publishes an empty jar whose automatic module is named after the coordinates. */
     public TestRepository jar(String coordinates) {
-        String[] parts = coordinates.split(":");
-        Manifest manifest = new Manifest();
+        var parts = coordinates.split(":");
+        var manifest = new Manifest();
         manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
         manifest.getMainAttributes().putValue("Automatic-Module-Name", (parts[0] + "." + parts[1]).replace('-', '.'));
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        try (JarOutputStream jar = new JarOutputStream(bytes, manifest)) {
+        var bytes = new ByteArrayOutputStream();
+        try (var jar = new JarOutputStream(bytes, manifest)) {
             jar.flush();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -80,7 +74,7 @@ public final class TestRepository {
     }
 
     public void write(String relativePath, byte[] content) {
-        Path file = root.resolve(relativePath);
+        var file = root.resolve(relativePath);
         try {
             Files.createDirectories(file.getParent());
             Files.write(file, content);
@@ -90,7 +84,7 @@ public final class TestRepository {
     }
 
     private static String path(String coordinates, String extension) {
-        String[] parts = coordinates.split(":");
+        var parts = coordinates.split(":");
         return parts[0].replace('.', '/') + "/" + parts[1] + "/" + parts[2] + "/" + parts[1] + "-" + parts[2] + "." + extension;
     }
 
@@ -104,8 +98,8 @@ public final class TestRepository {
 
     /** The XML of a {@code <dependency>} element. */
     public static String dependency(String coordinates, String extra) {
-        String[] parts = coordinates.split(":");
-        StringBuilder xml = new StringBuilder("<dependency><groupId>").append(parts[0])
+        var parts = coordinates.split(":");
+        var xml = new StringBuilder("<dependency><groupId>").append(parts[0])
                 .append("</groupId><artifactId>").append(parts[1]).append("</artifactId>");
         if (parts.length > 2) {
             xml.append("<version>").append(parts[2]).append("</version>");

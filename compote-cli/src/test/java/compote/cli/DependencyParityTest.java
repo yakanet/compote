@@ -5,16 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import compote.core.ModuleConfig;
-import compote.core.ModuleInfoReader;
-import compote.core.ProjectLayout;
+import compote.core.config.ModuleInfoReader;
+import compote.core.config.ProjectLayout;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -47,30 +45,30 @@ class DependencyParityTest {
 
     @Test
     void pomAndModuleInfoDeclareTheSameDirectDependencies() throws Exception {
-        Path root = repositoryRoot();
-        Document parent = parse(root.resolve("pom.xml"));
-        String projectGroup = xpath.evaluate("/project/groupId", parent);
-        List<String> modules = texts(parent, "/project/modules/module");
+        var root = repositoryRoot();
+        var parent = parse(root.resolve("pom.xml"));
+        var projectGroup = xpath.evaluate("/project/groupId", parent);
+        var modules = texts(parent, "/project/modules/module");
         assertTrue(modules.size() >= 3, "modules: " + modules);
 
-        for (String module : modules) {
-            Path moduleDir = root.resolve(module);
-            Document pom = parse(moduleDir.resolve("pom.xml"));
-            Map<String, String> properties = properties(parent, pom);
-            Set<String> fromPom = new TreeSet<>();
-            for (Element dependency : dependencies(parent, pom)) {
-                String group = interpolate(child(dependency, "groupId"), properties);
+        for (var module : modules) {
+            var moduleDir = root.resolve(module);
+            var pom = parse(moduleDir.resolve("pom.xml"));
+            var properties = properties(parent, pom);
+            var fromPom = new TreeSet<String>();
+            for (var dependency : dependencies(parent, pom)) {
+                var group = interpolate(child(dependency, "groupId"), properties);
                 if (group.equals(projectGroup) || "test".equals(child(dependency, "scope"))) {
                     continue;
                 }
-                String artifact = interpolate(child(dependency, "artifactId"), properties);
-                String version = interpolate(child(dependency, "version"), properties);
+                var artifact = interpolate(child(dependency, "artifactId"), properties);
+                var version = interpolate(child(dependency, "version"), properties);
                 assertFalse(version.isEmpty() || version.contains("${"),
                         module + ": declare a literal version or a known property for " + group + ":" + artifact);
                 fromPom.add(group + ":" + artifact + ":" + version);
             }
-            ModuleConfig config = new ModuleInfoReader().read(new ProjectLayout(moduleDir).moduleInfo());
-            Set<String> fromModuleInfo = config.dependencies().stream()
+            var config = new ModuleInfoReader().read(new ProjectLayout(moduleDir).moduleInfo());
+            var fromModuleInfo = config.dependencies().stream()
                     .map(declaration -> declaration.coordinates().toString())
                     .collect(Collectors.toCollection(TreeSet::new));
 
@@ -80,24 +78,24 @@ class DependencyParityTest {
 
     /** Maven runs the tests of a module from the module's directory. */
     private static Path repositoryRoot() {
-        Path root = Path.of("").toAbsolutePath().getParent();
+        var root = Path.of("").toAbsolutePath().getParent();
         assertTrue(Files.isRegularFile(root.resolve("pom.xml")), "not a repository root: " + root);
         return root;
     }
 
     private List<Element> dependencies(Document parent, Document pom) throws XPathExpressionException {
-        List<Element> dependencies = new ArrayList<>();
-        for (Document document : List.of(parent, pom)) {
+        var dependencies = new ArrayList<Element>();
+        for (var document : List.of(parent, pom)) {
             dependencies.addAll(elements(document, "/project/dependencies/dependency"));
         }
         return dependencies;
     }
 
     private Map<String, String> properties(Document parent, Document pom) throws XPathExpressionException {
-        Map<String, String> properties = new HashMap<>();
+        var properties = new HashMap<String, String>();
         properties.put("project.version", xpath.evaluate("/project/version", parent));
-        for (Document document : List.of(parent, pom)) {
-            for (Element property : elements(document, "/project/properties/*")) {
+        for (var document : List.of(parent, pom)) {
+            for (var property : elements(document, "/project/properties/*")) {
                 properties.put(property.getTagName(), property.getTextContent().strip());
             }
         }
@@ -109,7 +107,7 @@ class DependencyParityTest {
     }
 
     private static String interpolate(String value, Map<String, String> properties) {
-        Matcher matcher = PROPERTY.matcher(value);
+        var matcher = PROPERTY.matcher(value);
         return matcher.replaceAll(match -> Matcher.quoteReplacement(
                 properties.getOrDefault(match.group(1), match.group())));
     }
@@ -119,9 +117,9 @@ class DependencyParityTest {
     }
 
     private List<Element> elements(Document document, String expression) throws XPathExpressionException {
-        NodeList nodes = (NodeList) xpath.evaluate(expression, document, XPathConstants.NODESET);
+        var nodes = (NodeList) xpath.evaluate(expression, document, XPathConstants.NODESET);
         assertNotNull(nodes);
-        List<Element> elements = new ArrayList<>();
+        var elements = new ArrayList<Element>();
         for (int i = 0; i < nodes.getLength(); i++) {
             elements.add((Element) nodes.item(i));
         }

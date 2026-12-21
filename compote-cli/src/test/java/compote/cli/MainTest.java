@@ -21,7 +21,7 @@ class MainTest {
     private final ByteArrayOutputStream err = new ByteArrayOutputStream();
 
     private int run(String... args) {
-        Main main = new Main(
+        var main = new Main(
                 new PrintStream(out, true, StandardCharsets.UTF_8),
                 new PrintStream(err, true, StandardCharsets.UTF_8),
                 dir);
@@ -37,7 +37,7 @@ class MainTest {
     }
 
     private void write(String relativePath, String content) throws IOException {
-        Path file = dir.resolve(relativePath);
+        var file = dir.resolve(relativePath);
         Files.createDirectories(file.getParent());
         Files.writeString(file, content);
     }
@@ -47,7 +47,7 @@ class MainTest {
         write("app/src/main/java/module-info.java", "module demo.app { }\n");
         write("app/src/main/java/demo/Main.java", "package demo; public class Main { }\n");
 
-        int exit = run("compile", "-C", "app");
+        var exit = run("compile", "-C", "app");
 
         assertEquals(Main.OK, exit, err());
         assertEquals("compiled demo.app: 2 source files -> app/build/classes\n", out());
@@ -56,7 +56,7 @@ class MainTest {
 
     @Test
     void reportsMissingModuleInfoWithItsPath() {
-        int exit = run("compile");
+        var exit = run("compile");
 
         assertEquals(Main.BUILD_FAILED, exit);
         assertTrue(err().startsWith("src/main/java/module-info.java: error: module descriptor not found"), err());
@@ -68,7 +68,7 @@ class MainTest {
         write("src/main/java/module-info.java", "module demo.app { }\n");
         write("src/main/java/demo/Main.java", "package demo;\n\npublic class Main {\n    int x = 1\n}\n");
 
-        int exit = run("compile");
+        var exit = run("compile");
 
         assertEquals(Main.BUILD_FAILED, exit);
         assertTrue(err().startsWith("src/main/java/demo/Main.java:4: error: ';' expected"), err());

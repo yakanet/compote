@@ -2,6 +2,15 @@ package compote.core.resolve;
 
 import compote.core.Problem;
 import compote.core.SourceLocation;
+import compote.core.config.Coordinates;
+import compote.core.config.LibraryId;
+import compote.core.internal.Parallel;
+import compote.core.pom.EffectivePom;
+import compote.core.pom.PomResolver;
+import compote.core.repository.ArtifactStore;
+import compote.core.repository.MavenVersion;
+import compote.core.repository.RepositoryLayout;
+import compote.core.repository.ResolutionException;
 import java.lang.module.FindException;
 import java.lang.module.ModuleDescriptor;
 import java.lang.module.ModuleFinder;
@@ -84,17 +93,17 @@ public final class DependencyResolver {
      * declared once, at a version resolution supports.
      */
     public Resolution resolve(List<Root> roots) {
-        List<Problem> problems = new ArrayList<>();
+        var problems = new ArrayList<Problem>();
         var direct = roots.stream()
                 .collect(Collectors.toMap(root -> root.coordinates().id(), root -> root.coordinates().version()));
 
-        try (ExecutorService prefetch = Executors.newVirtualThreadPerTaskExecutor()) {
+        try (var prefetch = Executors.newVirtualThreadPerTaskExecutor()) {
             Map<LibraryId, String> selected = new HashMap<>(direct);
             Pass pass = null;
             for (int count = 1; count <= MAX_PASSES; count++) {
                 pass = new Pass(selected, prefetch);
                 pass.walk(roots);
-                Map<LibraryId, String> next = pass.selection(direct);
+                var next = pass.selection(direct);
                 pass.versions.keySet().retainAll(next.keySet());
                 if (next.equals(pass.versions)) {
                     break;
@@ -111,24 +120,24 @@ public final class DependencyResolver {
 
     /** Downloads the jars of the final selection, in parallel, and reads the module each one provides. */
     private List<ResolvedArtifact> fetchFiles(Pass pass, List<Problem> problems) {
-        List<Map.Entry<LibraryId, Reach>> reached = pass.reached.entrySet().stream()
+        var reached = pass.reached.entrySet().stream()
                 .sorted(Comparator.comparing(entry -> entry.getKey().toString()))
                 .toList();
         List<Outcome<ResolvedArtifact>> outcomes = Parallel.map(reached, entry -> {
-            Reach reach = entry.getValue();
-            Coordinates coordinates = entry.getKey().at(pass.versions.get(entry.getKey()));
+            var reach = entry.getValue();
+            var coordinates = entry.getKey().at(pass.versions.get(entry.getKey()));
             try {
                 return Outcome.of(artifact(entry.getKey(), coordinates, reach));
             } catch (ResolutionException e) {
                 return Outcome.failed(e);
             }
         });
-        List<ResolvedArtifact> artifacts = new ArrayList<>();
+        var artifacts = new ArrayList<ResolvedArtifact>();
         for (int i = 0; i < reached.size(); i++) {
-            Outcome<ResolvedArtifact> outcome = outcomes.get(i);
+            var outcome = outcomes.get(i);
             if (outcome.failure != null) {
-                Reach reach = reached.get(i).getValue();
-                Coordinates coordinates = reached.get(i).getKey().at(pass.versions.get(reached.get(i).getKey()));
+                var reach = reached.get(i).getValue();
+                var coordinates = reached.get(i).getKey().at(pass.versions.get(reached.get(i).getKey()));
                 problems.add(problem(reach.root, reach.path, coordinates, outcome.failure));
             } else {
                 artifacts.add(outcome.value);
@@ -141,7 +150,7 @@ public final class DependencyResolver {
         if (reach.extension.equals("pom") || poms.effective(coordinates).packaging().equals("pom")) {
             return new ResolvedArtifact(coordinates, reach.scope, null, null, reach.root, reach.path);
         }
-        Path file = store.fetch(RepositoryLayout.path(coordinates, id.classifier(), reach.extension));
+        var file = store.fetch(RepositoryLayout.path(coordinates, id.classifier(), reach.extension));
         String moduleName;
         try {
             moduleName = ModuleFinder.of(file).findAll().stream()
@@ -157,13 +166,13 @@ public final class DependencyResolver {
 
     /** Problems are reported at the POM line at fault when there is one, else at the declared dependency. */
     private static Problem problem(Root root, List<Coordinates> path, Coordinates coordinates, ResolutionException e) {
-        StringBuilder message = new StringBuilder("cannot resolve ").append(coordinates).append(": ").append(e.getMessage());
+        var message = new StringBuilder("cannot resolve ").append(coordinates).append(": ").append(e.getMessage());
         if (!path.isEmpty()) {
             message.append(" (required by ")
                     .append(path.reversed().stream().map(Coordinates::toString).collect(Collectors.joining(" <- ")))
                     .append(')');
         }
-        SourceLocation location = e.location();
+        var location = e.location();
         if (location == null) {
             location = root.location();
         }
@@ -224,27 +233,27 @@ public final class DependencyResolver {
         }
 
         void walk(List<Root> roots) {
-            Set<VisitKey> visited = new HashSet<>();
-            List<Node> frontier = new ArrayList<>();
-            for (Root root : roots) {
-                Node node = new Node(root.coordinates().id(), "jar", Scope.COMPILE, Set.of(), root, List.of());
+            var visited = new HashSet<VisitKey>();
+            var frontier = new ArrayList<Node>();
+            for (var root : roots) {
+                var node = new Node(root.coordinates().id(), "jar", Scope.COMPILE, Set.of(), root, List.of());
                 visited.add(node.visitKey());
                 frontier.add(node);
             }
             while (!frontier.isEmpty()) {
-                List<Outcome<EffectivePom>> outcomes = Parallel.map(frontier, this::effectivePom);
-                List<Node> next = new ArrayList<>();
+                var outcomes = Parallel.map(frontier, this::effectivePom);
+                var next = new ArrayList<Node>();
                 for (int i = 0; i < frontier.size(); i++) {
-                    Node node = frontier.get(i);
-                    Outcome<EffectivePom> outcome = outcomes.get(i);
+                    var node = frontier.get(i);
+                    var outcome = outcomes.get(i);
                     reach(node);
                     if (outcome.failure != null) {
                         problems.add(problem(node.root, node.path, node.id.at(versions.get(node.id)), outcome.failure));
                         continue;
                     }
-                    for (EffectivePom.Dependency dependency : outcome.value.dependencies()) {
+                    for (var dependency : outcome.value.dependencies()) {
                         if (isFollowed(node, dependency)) {
-                            Node child = follow(node, outcome.value.coordinates(), dependency);
+                            var child = follow(node, outcome.value.coordinates(), dependency);
                             if (visited.add(child.visitKey())) {
                                 next.add(child);
                             }
@@ -258,8 +267,8 @@ public final class DependencyResolver {
         /** Reads the node's POM, then starts reading its children's POMs in the background. */
         private Outcome<EffectivePom> effectivePom(Node node) {
             try {
-                EffectivePom pom = poms.effective(node.id.at(versions.get(node.id)));
-                for (EffectivePom.Dependency dependency : pom.dependencies()) {
+                var pom = poms.effective(node.id.at(versions.get(node.id)));
+                for (var dependency : pom.dependencies()) {
                     if (isFollowed(node, dependency)) {
                         prefetch.execute(() -> prefetch(dependency.coordinates()));
                     }
@@ -283,7 +292,7 @@ public final class DependencyResolver {
             if (dependency.optional() || !TRANSITIVE_SCOPES.contains(dependency.scope())) {
                 return false;
             }
-            for (String exclusion : parent.exclusions) {
+            for (var exclusion : parent.exclusions) {
                 if (dependency.id().matches(exclusion)) {
                     return false;
                 }
@@ -294,17 +303,17 @@ public final class DependencyResolver {
         private Node follow(Node parent, Coordinates parentCoordinates, EffectivePom.Dependency dependency) {
             requested.computeIfAbsent(dependency.id(), id -> new ArrayList<>()).add(dependency.version());
             versions.putIfAbsent(dependency.id(), dependency.version());
-            Scope scope = Scope.RUNTIME;
+            var scope = Scope.RUNTIME;
             if (parent.scope == Scope.COMPILE && dependency.scope().equals("compile")) {
                 scope = Scope.COMPILE;
             }
-            Set<String> exclusions = parent.exclusions;
+            var exclusions = parent.exclusions;
             if (!dependency.exclusions().isEmpty()) {
-                Set<String> merged = new HashSet<>(parent.exclusions);
+                var merged = new HashSet<String>(parent.exclusions);
                 merged.addAll(dependency.exclusions());
                 exclusions = Set.copyOf(merged);
             }
-            List<Coordinates> path = new ArrayList<>(parent.path.size() + 1);
+            var path = new ArrayList<Coordinates>(parent.path.size() + 1);
             path.addAll(parent.path);
             path.add(parentCoordinates);
             return new Node(dependency.id(), dependency.extension(), scope, exclusions, parent.root,
@@ -312,7 +321,7 @@ public final class DependencyResolver {
         }
 
         private void reach(Node node) {
-            Reach existing = reached.get(node.id);
+            var existing = reached.get(node.id);
             if (existing == null) {
                 reached.put(node.id, new Reach(node.scope, node.extension, node.root, node.path));
             } else if (node.scope == Scope.COMPILE) {
@@ -322,9 +331,9 @@ public final class DependencyResolver {
 
         /** Direct dependencies keep their version; every other library takes the highest version requested. */
         Map<LibraryId, String> selection(Map<LibraryId, String> direct) {
-            Map<LibraryId, String> selection = new HashMap<>();
-            for (LibraryId id : reached.keySet()) {
-                String version = direct.get(id);
+            var selection = new HashMap<LibraryId, String>();
+            for (var id : reached.keySet()) {
+                var version = direct.get(id);
                 if (version == null) {
                     version = requested.get(id).stream()
                             .distinct()

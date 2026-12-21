@@ -21,8 +21,8 @@ public record ResolverSettings(Path localRepository, List<URI> remoteRepositorie
 
     /** {@code ~/.m2/repository}, or {@code -Dmaven.repo.local}, with Maven Central. */
     public static ResolverSettings defaults() {
-        String override = System.getProperty("maven.repo.local");
-        Path local = Path.of(System.getProperty("user.home"), ".m2", "repository");
+        var override = System.getProperty("maven.repo.local");
+        var local = Path.of(System.getProperty("user.home"), ".m2", "repository");
         if (override != null && !override.isBlank()) {
             local = Path.of(override);
         }

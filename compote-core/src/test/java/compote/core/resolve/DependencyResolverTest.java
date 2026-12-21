@@ -5,10 +5,11 @@ import static compote.core.TestRepository.dependency;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import compote.core.Problem;
 import compote.core.ResolverSettings;
 import compote.core.SourceLocation;
 import compote.core.TestRepository;
+import compote.core.config.Coordinates;
+import compote.core.repository.ArtifactStore;
 import compote.core.resolve.DependencyResolver.Resolution;
 import compote.core.resolve.DependencyResolver.ResolvedArtifact;
 import compote.core.resolve.DependencyResolver.Root;
@@ -40,7 +41,7 @@ class DependencyResolverTest {
     }
 
     private static Resolution resolve(ResolverSettings settings, List<Root> roots) {
-        try (ArtifactStore store = new ArtifactStore(settings)) {
+        try (var store = new ArtifactStore(settings)) {
             return new DependencyResolver(store).resolve(roots);
         }
     }
@@ -73,7 +74,7 @@ class DependencyResolverTest {
         repository.library("org.example:deep:1", "");
         repository.library("org.example:under-rt:1", "");
 
-        Resolution resolution = resolve("org.example:lib:1");
+        var resolution = resolve("org.example:lib:1");
 
         assertEquals(Map.of(
                 "org.example:lib:1", Scope.COMPILE,
@@ -81,7 +82,7 @@ class DependencyResolverTest {
                 "org.example:deep:1", Scope.RUNTIME,
                 "org.example:rt:1", Scope.RUNTIME,
                 "org.example:under-rt:1", Scope.RUNTIME), resolved(resolution));
-        for (ResolvedArtifact artifact : resolution.artifacts()) {
+        for (var artifact : resolution.artifacts()) {
             assertTrue(Files.isRegularFile(artifact.file()), artifact.toString());
             assertTrue(artifact.file().startsWith(dir.resolve("local")), artifact.toString());
         }
@@ -104,7 +105,7 @@ class DependencyResolverTest {
         repository.library("org.example:x:1", "");
         repository.library("org.example:x:2", "");
 
-        Map<String, Scope> resolved = resolved(resolve("org.example:x:1", "org.example:b:1"));
+        var resolved = resolved(resolve("org.example:x:1", "org.example:b:1"));
 
         assertTrue(resolved.containsKey("org.example:x:1"), resolved.toString());
         assertEquals(2, resolved.size(), resolved.toString());
@@ -119,7 +120,7 @@ class DependencyResolverTest {
         repository.library("org.example:a:2", "");
         repository.library("org.example:gone:1", "");
 
-        Map<String, Scope> resolved = resolved(resolve("org.example:c:1", "org.example:d:1"));
+        var resolved = resolved(resolve("org.example:c:1", "org.example:d:1"));
 
         assertEquals(List.of("org.example:a:2", "org.example:c:1", "org.example:d:1", "org.example:e:1"),
                 resolved.keySet().stream().sorted().toList());
@@ -127,9 +128,10 @@ class DependencyResolverTest {
 
     @Test
     void exclusionsApplyBelowTheDependencyDeclaringThem() {
-        String excludeCore = "<exclusions><exclusion><groupId>org.example</groupId><artifactId>core</artifactId>"
+        var excludeCore = "<exclusions><exclusion><groupId>org.example</groupId><artifactId>core</artifactId>"
                 + "</exclusion></exclusions>";
-        String excludeAll = "<exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>";
+        var excludeAll =
+                "<exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>";
         repository.library("org.example:lib:1", dependencies(
                 dependency("org.example:mid:1", excludeCore),
                 dependency("org.example:other:1", excludeAll)));
@@ -144,7 +146,7 @@ class DependencyResolverTest {
 
     @Test
     void reportsMissingDeclaredDependencyAtItsDeclaration() {
-        Problem problem = resolve(repository.settings(dir.resolve("local")), List.of(root("org.example:nope:1.0", 3)))
+        var problem = resolve(repository.settings(dir.resolve("local")), List.of(root("org.example:nope:1.0", 3)))
                 .problems().getFirst();
 
         assertEquals(3, problem.location().line());
@@ -157,7 +159,7 @@ class DependencyResolverTest {
         repository.library("org.example:lib:1", dependencies(dependency("org.example:mid:1", "")));
         repository.library("org.example:mid:1", dependencies(dependency("org.example:missing:1", "")));
 
-        Problem problem = resolve("org.example:lib:1").problems().getFirst();
+        var problem = resolve("org.example:lib:1").problems().getFirst();
 
         assertTrue(problem.message().startsWith("cannot resolve org.example:missing:1: not found"), problem.message());
         assertTrue(problem.message().endsWith("(required by org.example:mid:1 <- org.example:lib:1)"), problem.message());
@@ -169,7 +171,7 @@ class DependencyResolverTest {
         repository.library("org.example:core:1", "");
         resolved(resolve("org.example:lib:1"));
 
-        Resolution offline = resolve(new ResolverSettings(dir.resolve("local"), List.of()), "org.example:lib:1");
+        var offline = resolve(new ResolverSettings(dir.resolve("local"), List.of()), "org.example:lib:1");
 
         assertEquals(2, resolved(offline).size());
     }

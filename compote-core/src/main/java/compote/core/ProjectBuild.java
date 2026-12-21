@@ -1,7 +1,16 @@
 package compote.core;
 
-import compote.core.ModuleConfig.Declaration;
-import compote.core.resolve.ArtifactStore;
+import compote.core.compile.CompileSpec;
+import compote.core.compile.Extensions;
+import compote.core.compile.ModuleCompiler;
+import compote.core.compile.ModulePath;
+import compote.core.compile.ModulePathCheck;
+import compote.core.compile.ShippedModule;
+import compote.core.config.ModuleConfig.Declaration;
+import compote.core.config.ModuleInfoReader;
+import compote.core.config.ProjectLayout;
+import compote.core.internal.Problems;
+import compote.core.repository.ArtifactStore;
 import compote.core.resolve.DependencyResolver;
 import compote.core.resolve.DependencyResolver.Resolution;
 import compote.core.resolve.DependencyResolver.Root;
@@ -9,19 +18,16 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Builds the project rooted at a directory. */
-public final class ProjectBuild {
-
-    private final ProjectLayout layout;
-    private final ResolverSettings settings;
+/**
+ * Builds the project rooted at a directory.
+ *
+ * @param root     the project directory
+ * @param settings where dependencies are downloaded from and stored
+ */
+public record ProjectBuild(Path root, ResolverSettings settings) {
 
     public ProjectBuild(Path root) {
         this(root, ResolverSettings.defaults());
-    }
-
-    public ProjectBuild(Path root, ResolverSettings settings) {
-        this.layout = new ProjectLayout(root);
-        this.settings = settings;
     }
 
     /**
@@ -31,6 +37,7 @@ public final class ProjectBuild {
      * @throws BuildException with the file, line and cause of every error found
      */
     public CompileResult compile() {
+        var layout = new ProjectLayout(root);
         var problems = new Problems();
         var config = new ModuleInfoReader().read(layout.moduleInfo());
         Resolution dependencies;

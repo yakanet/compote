@@ -19,7 +19,7 @@ class GuavaFromMavenCentralTest {
 
     @Test
     void compilesAndRunsWithGuava() {
-        TestProject project = new TestProject(dir)
+        var project = new TestProject(dir)
                 .moduleInfo("""
                         import compote.api.Dependency;
 
@@ -41,7 +41,7 @@ class GuavaFromMavenCentralTest {
                         }
                         """);
 
-        CompileResult result = new ProjectBuild(project.root()).compile();
+        var result = new ProjectBuild(project.root()).compile();
 
         assertEquals(7, result.dependencyCount());
         assertEquals("[b, a]", TestJava.run(result.runtimeModulePath(), "demo.app/demo.Main"));

@@ -29,14 +29,14 @@ class ProjectBuildTest {
 
     @Test
     void compilesModuleWithoutDependencies() {
-        TestProject project = new TestProject(dir)
+        var project = new TestProject(dir)
                 .moduleInfo("""
                         module demo.app {
                         }
                         """)
                 .file("src/main/java/demo/Main.java", MAIN);
 
-        CompileResult result = new ProjectBuild(project.root()).compile();
+        var result = new ProjectBuild(project.root()).compile();
 
         assertEquals("demo.app", result.moduleName());
         assertEquals(2, result.sourceCount());
@@ -48,7 +48,7 @@ class ProjectBuildTest {
 
     @Test
     void runsModuleThatRequiresCompoteApiAtRuntime() {
-        TestProject project = new TestProject(dir)
+        var project = new TestProject(dir)
                 .moduleInfo("""
                         module demo.app {
                             requires compote.api;
@@ -64,14 +64,14 @@ class ProjectBuildTest {
                         }
                         """);
 
-        CompileResult result = new ProjectBuild(project.root()).compile();
+        var result = new ProjectBuild(project.root()).compile();
 
         assertEquals("Dependency", TestJava.run(result.runtimeModulePath(), "demo.app/demo.Main"));
     }
 
     @Test
     void removesStaleClassesBeforeCompiling() {
-        TestProject project = new TestProject(dir)
+        var project = new TestProject(dir)
                 .moduleInfo("module demo.app { }\n")
                 .file("src/main/java/demo/Main.java", MAIN)
                 .file("build/classes/demo/Stale.class", "stale");
@@ -83,18 +83,18 @@ class ProjectBuildTest {
 
     @Test
     void reportsMissingModuleInfo() {
-        TestProject project = new TestProject(dir).file("src/main/java/demo/Main.java", MAIN);
+        var project = new TestProject(dir).file("src/main/java/demo/Main.java", MAIN);
 
-        BuildException failure = assertThrows(BuildException.class, () -> new ProjectBuild(project.root()).compile());
+        var failure = assertThrows(BuildException.class, () -> new ProjectBuild(project.root()).compile());
 
-        Problem problem = failure.problems().getFirst();
+        var problem = failure.problems().getFirst();
         assertEquals(dir.resolve("src/main/java/module-info.java"), problem.location().file());
         assertTrue(problem.message().contains("module descriptor not found"));
     }
 
     @Test
     void reportsNonLiteralDependency() {
-        TestProject project = new TestProject(dir).moduleInfo("""
+        var project = new TestProject(dir).moduleInfo("""
                 import compote.api.Dependency;
 
                 @Dependency("com.google.guava:guava:" + Versions.GUAVA)
@@ -103,31 +103,31 @@ class ProjectBuildTest {
                 }
                 """);
 
-        BuildException failure = assertThrows(BuildException.class, () -> new ProjectBuild(project.root()).compile());
+        var failure = assertThrows(BuildException.class, () -> new ProjectBuild(project.root()).compile());
 
-        Problem problem = failure.problems().getFirst();
+        var problem = failure.problems().getFirst();
         assertEquals(3, problem.location().line());
         assertTrue(problem.message().contains("single string literal"), problem.message());
     }
 
     @Test
     void reportsSyntaxErrorInModuleInfo() {
-        TestProject project = new TestProject(dir).moduleInfo("""
+        var project = new TestProject(dir).moduleInfo("""
                 module demo.app {
                     requires
                 }
                 """);
 
-        BuildException failure = assertThrows(BuildException.class, () -> new ProjectBuild(project.root()).compile());
+        var failure = assertThrows(BuildException.class, () -> new ProjectBuild(project.root()).compile());
 
-        Problem problem = failure.problems().getFirst();
+        var problem = failure.problems().getFirst();
         assertEquals(dir.resolve("src/main/java/module-info.java"), problem.location().file());
         assertEquals(2, problem.location().line());
     }
 
     @Test
     void reportsSyntaxErrorInSource() {
-        TestProject project = new TestProject(dir)
+        var project = new TestProject(dir)
                 .moduleInfo("module demo.app { }\n")
                 .file("src/main/java/demo/Main.java", """
                         package demo;
@@ -137,9 +137,9 @@ class ProjectBuildTest {
                         }
                         """);
 
-        BuildException failure = assertThrows(BuildException.class, () -> new ProjectBuild(project.root()).compile());
+        var failure = assertThrows(BuildException.class, () -> new ProjectBuild(project.root()).compile());
 
-        Problem problem = failure.problems().getFirst();
+        var problem = failure.problems().getFirst();
         assertEquals(dir.resolve("src/main/java/demo/Main.java"), problem.location().file());
         assertEquals(4, problem.location().line());
         assertEquals("src/main/java/demo/Main.java:4: error: ';' expected", problem.format(dir));
@@ -147,7 +147,7 @@ class ProjectBuildTest {
 
     @Test
     void reportsTypeErrorInSource() {
-        TestProject project = new TestProject(dir)
+        var project = new TestProject(dir)
                 .moduleInfo("module demo.app { }\n")
                 .file("src/main/java/demo/Main.java", """
                         package demo;
@@ -157,9 +157,9 @@ class ProjectBuildTest {
                         }
                         """);
 
-        BuildException failure = assertThrows(BuildException.class, () -> new ProjectBuild(project.root()).compile());
+        var failure = assertThrows(BuildException.class, () -> new ProjectBuild(project.root()).compile());
 
-        Problem problem = failure.problems().getFirst();
+        var problem = failure.problems().getFirst();
         assertEquals(4, problem.location().line());
         assertTrue(problem.message().startsWith("cannot find symbol"), problem.message());
     }

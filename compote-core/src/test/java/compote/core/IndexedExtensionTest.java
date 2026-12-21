@@ -5,9 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import compote.core.compile.ShippedModule;
 import java.io.IOException;
 import java.lang.classfile.ClassFile;
-import java.lang.classfile.ClassModel;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -45,7 +45,7 @@ class IndexedExtensionTest {
 
     @Test
     void generatesIndexUsableByTheModuleWithoutRuntimeDependency() throws IOException {
-        TestProject project = new TestProject(dir)
+        var project = new TestProject(dir)
                 .moduleInfo(MODULE_INFO)
                 .file("src/main/java/demo/Main.java", MAIN)
                 .file("src/main/java/demo/plugins/Hello.java", """
@@ -72,15 +72,15 @@ class IndexedExtensionTest {
                         }
                         """);
 
-        CompileResult result = new ProjectBuild(project.root()).compile();
+        var result = new ProjectBuild(project.root()).compile();
 
         assertEquals(List.of(), result.problems());
         assertEquals("demo.model.World\ndemo.plugins.Hello\ndemo.plugins.Hello$Nested",
                 TestJava.run(result.runtimeModulePath(), "demo.app/demo.Main"));
         assertFalse(result.runtimeModulePath().contains(ShippedModule.named("compote.indexed").location()),
                 result.runtimeModulePath().toString());
-        ClassModel index = ClassFile.of().parse(result.classes().resolve("demo/app/IndexedClasses.class"));
-        List<String> calls = index.methods().stream()
+        var index = ClassFile.of().parse(result.classes().resolve("demo/app/IndexedClasses.class"));
+        var calls = index.methods().stream()
                 .flatMap(method -> method.code().stream())
                 .flatMap(code -> code.elementStream())
                 .filter(InvokeInstruction.class::isInstance)
@@ -92,29 +92,29 @@ class IndexedExtensionTest {
 
     @Test
     void generatesEmptyIndexWhenNothingIsIndexed() {
-        TestProject project = new TestProject(dir)
+        var project = new TestProject(dir)
                 .moduleInfo(MODULE_INFO)
                 .file("src/main/java/demo/Main.java", MAIN);
 
-        CompileResult result = new ProjectBuild(project.root()).compile();
+        var result = new ProjectBuild(project.root()).compile();
 
         assertEquals("", TestJava.run(result.runtimeModulePath(), "demo.app/demo.Main"));
     }
 
     @Test
     void staysInactiveInModulesThatDoNotRequireIt() {
-        TestProject project = new TestProject(dir)
+        var project = new TestProject(dir)
                 .moduleInfo("module demo.app { }\n")
                 .file("src/main/java/demo/Hello.java", "package demo;\n\npublic class Hello {\n}\n");
 
-        CompileResult result = new ProjectBuild(project.root()).compile();
+        var result = new ProjectBuild(project.root()).compile();
 
         assertFalse(Files.exists(result.classes().resolve("demo/app/IndexedClasses.class")));
     }
 
     @Test
     void rejectsIndexedClassThatTheIndexCannotReach() {
-        TestProject project = new TestProject(dir)
+        var project = new TestProject(dir)
                 .moduleInfo(MODULE_INFO)
                 .file("src/main/java/demo/Hidden.java", """
                         package demo;
@@ -124,7 +124,7 @@ class IndexedExtensionTest {
                         }
                         """);
 
-        Problem problem = firstProblem(project);
+        var problem = firstProblem(project);
 
         assertEquals(dir.resolve("src/main/java/demo/Hidden.java"), problem.location().file());
         assertEquals(4, problem.location().line());
@@ -133,7 +133,7 @@ class IndexedExtensionTest {
 
     @Test
     void rejectsAbstractIndexedClassOnceAnalyzed() {
-        TestProject project = new TestProject(dir)
+        var project = new TestProject(dir)
                 .moduleInfo(MODULE_INFO)
                 .file("src/main/java/demo/Shape.java", """
                         package demo;
@@ -143,7 +143,7 @@ class IndexedExtensionTest {
                         }
                         """);
 
-        Problem problem = firstProblem(project);
+        var problem = firstProblem(project);
 
         assertEquals(4, problem.location().line());
         assertEquals("@Indexed classes must be concrete classes", problem.message());
