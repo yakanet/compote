@@ -5,7 +5,8 @@
   <description><![CDATA[
     Opens Compote projects, whose only build file is <code>module-info.java</code>: one IntelliJ
     module per Compote module, with its source and resource folders, the libraries Compote
-    resolves, and the classes Compote extensions generate, as sources declaring their API. Use <b>Tools | Sync Compote Project</b>.
+    resolves, and the classes Compote extensions generate, as sources declaring their API. Use <b>Tools | Sync Compote Project</b>, then run
+    Compote commands (run, test, compile, package, dist) as <b>Compote</b> run configurations.
   ]]></description>
   <idea-version since-build="263"/>
   <depends>com.intellij.modules.platform</depends>
@@ -15,6 +16,7 @@
     <notificationGroup id="Compote" displayType="BALLOON"/>
     <postStartupActivity implementation="compote.intellij.ProjectDetection"/>
     <appStarter id="compote-sync" implementation="compote.intellij.HeadlessSync"/>
+    <configurationType implementation="compote.intellij.CompoteRunConfigurationType"/>
     <applicationConfigurable parentId="tools" id="compote.settings" displayName="Compote"
                              instance="compote.intellij.CompoteSettings"/>
   </extensions>

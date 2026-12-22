@@ -5,8 +5,12 @@ import com.intellij.execution.configurations.GeneralCommandLine;
 import com.intellij.execution.process.CapturingProcessHandler;
 import com.intellij.openapi.progress.ProcessCanceledException;
 import com.intellij.openapi.progress.ProgressIndicator;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.roots.ProjectRootManager;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Runs the {@code compote} launcher.
@@ -16,20 +20,37 @@ import java.nio.file.Path;
  */
 record CompoteCommand(Path executable, String javaHome) {
 
+    /** {@code launcher} on the project's SDK: the user's shell may point to another JDK. */
+    static CompoteCommand of(Project project, Path launcher) {
+        var sdk = ProjectRootManager.getInstance(project).getProjectSdk();
+        if (sdk == null) {
+            return new CompoteCommand(launcher, null);
+        }
+        return new CompoteCommand(launcher, sdk.getHomePath());
+    }
+
+    /** {@code compote <command> -C <directory> <options>}, run in {@code directory}. */
+    GeneralCommandLine commandLine(String command, Path directory, List<String> options) {
+        var arguments = new ArrayList<>(List.of(executable.toString(), command, "-C", directory.toString()));
+        arguments.addAll(options);
+        var commandLine = new GeneralCommandLine(arguments)
+                .withWorkingDirectory(directory)
+                .withCharset(StandardCharsets.UTF_8);
+        if (javaHome != null) {
+            commandLine.withEnvironment("JAVA_HOME", javaHome);
+        }
+        return commandLine;
+    }
+
     /**
      * Runs {@code compote model} on {@code projectDirectory}; cancelling {@code indicator} stops it.
      *
      * @throws CompoteException when Compote cannot start, fails, or prints something else than a model
      */
     CompoteModel model(Path projectDirectory, ProgressIndicator indicator) {
-        var command = new GeneralCommandLine(executable.toString(), "model", "-C", projectDirectory.toString())
-                .withWorkingDirectory(projectDirectory)
-                .withCharset(StandardCharsets.UTF_8);
-        if (javaHome != null) {
-            command.withEnvironment("JAVA_HOME", javaHome);
-        }
         try {
-            var output = new CapturingProcessHandler(command).runProcessWithProgressIndicator(indicator);
+            var output = new CapturingProcessHandler(commandLine("model", projectDirectory, List.of()))
+                    .runProcessWithProgressIndicator(indicator);
             if (output.isCancelled()) {
                 throw new ProcessCanceledException();
             }

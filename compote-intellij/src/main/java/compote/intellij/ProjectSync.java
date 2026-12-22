@@ -76,7 +76,8 @@ final class ProjectSync {
         properties.setList(OWNED_KEY, model.modules().stream().map(CompoteModel.Module::name).toList());
     }
 
-    private static Set<String> owned(Project project) {
+    /** The names of the modules the syncs of {@code project} created. */
+    static Set<String> owned(Project project) {
         var names = PropertiesComponent.getInstance(project).getList(OWNED_KEY);
         if (names == null) {
             return Set.of();

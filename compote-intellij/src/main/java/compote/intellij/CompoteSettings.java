@@ -2,6 +2,8 @@ package compote.intellij;
 
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory;
 import com.intellij.openapi.options.Configurable;
+import com.intellij.openapi.options.ShowSettingsUtil;
+import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.TextFieldWithBrowseButton;
 import java.awt.BorderLayout;
 import javax.swing.JComponent;
@@ -12,6 +14,11 @@ import javax.swing.JPanel;
 public final class CompoteSettings implements Configurable {
 
     private TextFieldWithBrowseButton launcher;
+
+    /** Opens this page; on the event dispatch thread. */
+    static void show(Project project) {
+        ShowSettingsUtil.getInstance().showSettingsDialog(project, CompoteSettings.class);
+    }
 
     @Override
     public String getDisplayName() {

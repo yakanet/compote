@@ -20,6 +20,9 @@ final class Launcher {
 
     private static final String CHOSEN_KEY = "compote.executable";
 
+    /** What to do when no launcher is found. */
+    static final String MISSING = "No compote launcher found: choose one in Settings | Tools | Compote";
+
     private Launcher() {
     }
 

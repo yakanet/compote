@@ -1,5 +1,6 @@
 package compote.intellij;
 
+import com.intellij.execution.RunManager;
 import com.intellij.ide.impl.ProjectUtil;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ApplicationStarter;
@@ -52,6 +53,7 @@ public final class HeadlessSync implements ApplicationStarter {
             var application = ApplicationManager.getApplication();
             application.invokeAndWait(() -> {
                 ProjectSync.apply(project, model);
+                CompoteRunConfigurationType.addDefaults(project);
                 project.save();
             });
             describe(project, model).forEach(System.out::println);
@@ -98,6 +100,11 @@ public final class HeadlessSync implements ApplicationStarter {
                 var inSources = ReadAction.computeBlocking(() -> ProjectFileIndex.getInstance(project).isInSourceContent(directory));
                 lines.add("generated sources of " + module.name() + " in source content: " + inSources);
             }
+        }
+        for (var settings : RunManager.getInstance(project).getConfigurationSettingsList(CompoteRunConfigurationType.instance())) {
+            var configuration = (CompoteRunConfiguration) settings.getConfiguration();
+            var options = CompoteRunConfiguration.options(configuration.module(), configuration.arguments());
+            lines.add("run configuration " + settings.getName() + ": " + configuration.command() + " " + String.join(" ", options));
         }
         model.problems().forEach(problem -> lines.add("problem: " + problem.text()));
         return lines;
