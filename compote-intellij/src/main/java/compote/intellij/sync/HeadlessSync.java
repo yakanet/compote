@@ -1,4 +1,4 @@
-package compote.intellij;
+package compote.intellij.sync;
 
 import com.intellij.configurationStore.StoreUtil;
 import com.intellij.execution.RunManager;
@@ -28,6 +28,10 @@ import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.psi.PsiJavaFile;
 import com.intellij.psi.PsiManager;
 import com.intellij.task.ProjectTaskManager;
+import compote.intellij.CompoteCommand;
+import compote.intellij.Launcher;
+import compote.intellij.run.CompoteRunConfiguration;
+import compote.intellij.run.CompoteRunConfigurationType;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -63,7 +67,7 @@ public final class HeadlessSync implements ApplicationStarter {
             }
             var directory = Path.of(args.get(1)).toAbsolutePath().normalize();
             var command = new CompoteCommand(Path.of(args.get(2)), System.getenv("JAVA_HOME"));
-            var model = command.model(directory, new EmptyProgressIndicator());
+            var model = CompoteModel.read(command, directory, new EmptyProgressIndicator());
             CompoteSync.refresh(model);
             // Without a window, nobody answers IntelliJ's "Trust this project?" dialog, which would wait forever.
             TrustedProjects.setProjectTrusted(directory, true);

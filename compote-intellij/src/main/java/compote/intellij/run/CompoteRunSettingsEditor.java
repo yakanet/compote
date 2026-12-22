@@ -1,4 +1,4 @@
-package compote.intellij;
+package compote.intellij.run;
 
 import com.intellij.openapi.options.SettingsEditor;
 import com.intellij.openapi.project.Project;
@@ -7,6 +7,9 @@ import com.intellij.ui.RawCommandLineEditor;
 import com.intellij.ui.components.ActionLink;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.util.ui.FormBuilder;
+import compote.intellij.CompoteModules;
+import compote.intellij.CompoteSettings;
+import compote.intellij.Launcher;
 import java.util.Objects;
 import java.util.stream.Stream;
 import javax.swing.JComponent;
@@ -22,7 +25,7 @@ final class CompoteRunSettingsEditor extends SettingsEditor<CompoteRunConfigurat
 
     CompoteRunSettingsEditor(Project project) {
         this.project = project;
-        module = new ComboBox<>(Stream.concat(Stream.of(""), ProjectSync.owned(project).stream().sorted()).toArray(String[]::new));
+        module = new ComboBox<>(Stream.concat(Stream.of(""), CompoteModules.owned(project).stream().sorted()).toArray(String[]::new));
         module.setEditable(true);
     }
 

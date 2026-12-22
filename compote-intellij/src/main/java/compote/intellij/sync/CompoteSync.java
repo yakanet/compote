@@ -1,4 +1,4 @@
-package compote.intellij;
+package compote.intellij.sync;
 
 import com.intellij.notification.Notification;
 import com.intellij.notification.NotificationAction;
@@ -11,6 +11,10 @@ import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vfs.LocalFileSystem;
+import compote.intellij.CompoteCommand;
+import compote.intellij.CompoteSettings;
+import compote.intellij.Launcher;
+import compote.intellij.run.CompoteRunConfigurationType;
 import java.nio.file.Path;
 import java.util.stream.Collectors;
 
@@ -44,7 +48,7 @@ final class CompoteSync {
 
             @Override
             public void run(ProgressIndicator indicator) {
-                model = command.model(directory, indicator);
+                model = CompoteModel.read(command, directory, indicator);
                 refresh(model);
             }
 

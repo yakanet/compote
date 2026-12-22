@@ -1,4 +1,4 @@
-package compote.intellij;
+package compote.intellij.sync;
 
 import com.intellij.openapi.Disposable;
 import com.intellij.openapi.application.ApplicationManager;
@@ -10,12 +10,12 @@ import com.intellij.openapi.externalSystem.autoimport.ExternalSystemProjectReloa
 import com.intellij.openapi.externalSystem.autoimport.ExternalSystemProjectTracker;
 import com.intellij.openapi.externalSystem.autoimport.ExternalSystemRefreshStatus;
 import com.intellij.openapi.externalSystem.model.ProjectSystemId;
-import com.intellij.openapi.module.ModuleManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.roots.ModuleRootManager;
 import com.intellij.openapi.util.Key;
 import com.intellij.psi.PsiJavaModule;
 import com.intellij.util.messages.Topic;
+import compote.intellij.CompoteModules;
 import java.util.Set;
 import java.util.TreeSet;
 import org.jetbrains.jps.model.java.JavaSourceRootType;
@@ -67,12 +67,9 @@ record CompoteProjectAware(Project project) implements ExternalSystemProjectAwar
     public Set<String> getSettingsFiles() {
         return ReadAction.computeBlocking(() -> {
             var files = new TreeSet<String>();
-            var owned = ProjectSync.owned(project);
-            for (var module : ModuleManager.getInstance(project).getModules()) {
-                if (owned.contains(module.getName())) {
-                    for (var root : ModuleRootManager.getInstance(module).getSourceRoots(JavaSourceRootType.SOURCE)) {
-                        files.add(root.toNioPath().resolve(PsiJavaModule.MODULE_INFO_FILE).toString());
-                    }
+            for (var module : CompoteModules.modules(project)) {
+                for (var root : ModuleRootManager.getInstance(module).getSourceRoots(JavaSourceRootType.SOURCE)) {
+                    files.add(root.toNioPath().resolve(PsiJavaModule.MODULE_INFO_FILE).toString());
                 }
             }
             return files;

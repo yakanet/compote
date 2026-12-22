@@ -1,4 +1,4 @@
-package compote.intellij;
+package compote.intellij.build;
 
 import com.intellij.build.BuildViewManager;
 import com.intellij.build.DefaultBuildDescriptor;
@@ -13,7 +13,6 @@ import com.intellij.execution.process.ProcessEvent;
 import com.intellij.execution.process.ProcessListener;
 import com.intellij.execution.process.ProcessOutputType;
 import com.intellij.openapi.application.ReadAction;
-import com.intellij.openapi.module.ModuleManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.roots.ModuleRootManager;
 import com.intellij.openapi.util.Key;
@@ -24,6 +23,10 @@ import com.intellij.task.ProjectTask;
 import com.intellij.task.ProjectTaskContext;
 import com.intellij.task.ProjectTaskRunner;
 import com.intellij.task.TaskRunnerResults;
+import compote.intellij.CompoteCommand;
+import compote.intellij.CompoteModules;
+import compote.intellij.Launcher;
+import compote.intellij.ProblemFilter;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
@@ -41,7 +44,7 @@ public final class CompoteBuildRunner extends ProjectTaskRunner {
 
     @Override
     public boolean canRun(Project project, ProjectTask task, ProjectTaskContext context) {
-        return task instanceof ModuleBuildTask build && ProjectSync.owned(project).contains(build.getModule().getName());
+        return task instanceof ModuleBuildTask build && CompoteModules.owns(build.getModule());
     }
 
     @Override
@@ -99,9 +102,7 @@ public final class CompoteBuildRunner extends ProjectTaskRunner {
     /** Where Compote wrote, behind IntelliJ's back: the build directory of each Compote module, which a sync excludes. */
     private static List<Path> buildDirectories(Project project) {
         return ReadAction.computeBlocking(() -> {
-            var owned = ProjectSync.owned(project);
-            return Arrays.stream(ModuleManager.getInstance(project).getModules())
-                    .filter(module -> owned.contains(module.getName()))
+            return CompoteModules.modules(project).stream()
                     .flatMap(module -> Arrays.stream(ModuleRootManager.getInstance(module).getExcludeRootUrls()))
                     .map(url -> Path.of(VfsUtilCore.urlToPath(url)))
                     .toList();

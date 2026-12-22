@@ -1,4 +1,4 @@
-package compote.intellij;
+package compote.intellij.sync;
 
 import com.intellij.openapi.roots.DependencyScope;
 

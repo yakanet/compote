@@ -1,4 +1,4 @@
-package compote.intellij;
+package compote.intellij.run;
 
 import com.intellij.execution.ExecutionException;
 import com.intellij.execution.Executor;
@@ -17,6 +17,9 @@ import com.intellij.openapi.options.SettingsEditor;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.JDOMExternalizerUtil;
 import com.intellij.util.execution.ParametersListUtil;
+import compote.intellij.CompoteCommand;
+import compote.intellij.Launcher;
+import compote.intellij.ProblemFilter;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -26,7 +29,7 @@ import org.jdom.Element;
  * A Compote command on the project, such as {@code compote test} or {@code compote run --module
  * demo.app -- arguments}, run by the launcher Launcher finds, on the project's SDK.
  */
-final class CompoteRunConfiguration extends LocatableConfigurationBase<Object> {
+public final class CompoteRunConfiguration extends LocatableConfigurationBase<Object> {
 
     /** The commands a run configuration may run, in the order the editor shows them. */
     static final List<String> COMMANDS = List.of("run", "test", "compile", "package", "dist");
@@ -39,15 +42,15 @@ final class CompoteRunConfiguration extends LocatableConfigurationBase<Object> {
         super(project, factory, name);
     }
 
-    String command() {
+    public String command() {
         return command;
     }
 
-    String module() {
+    public String module() {
         return module;
     }
 
-    String arguments() {
+    public String arguments() {
         return arguments;
     }
 
@@ -104,7 +107,7 @@ final class CompoteRunConfiguration extends LocatableConfigurationBase<Object> {
     }
 
     /** {@code [--module <module>] [-- <arguments>]}, after the command. */
-    static List<String> options(String module, String arguments) {
+    public static List<String> options(String module, String arguments) {
         var options = new ArrayList<String>();
         if (!module.isEmpty()) {
             options.add("--module");

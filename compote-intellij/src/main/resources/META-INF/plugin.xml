@@ -14,17 +14,17 @@
 
   <extensions defaultExtensionNs="com.intellij">
     <notificationGroup id="Compote" displayType="BALLOON"/>
-    <postStartupActivity implementation="compote.intellij.ProjectDetection"/>
-    <appStarter id="compote-sync" implementation="compote.intellij.HeadlessSync"/>
-    <configurationType implementation="compote.intellij.CompoteRunConfigurationType"/>
-    <projectTaskRunner implementation="compote.intellij.CompoteBuildRunner"/>
-    <runConfigurationProducer implementation="compote.intellij.CompoteRunConfigurationProducer" order="first"/>
+    <postStartupActivity implementation="compote.intellij.sync.ProjectDetection"/>
+    <appStarter id="compote-sync" implementation="compote.intellij.sync.HeadlessSync"/>
+    <configurationType implementation="compote.intellij.run.CompoteRunConfigurationType"/>
+    <projectTaskRunner implementation="compote.intellij.build.CompoteBuildRunner"/>
+    <runConfigurationProducer implementation="compote.intellij.run.CompoteRunConfigurationProducer" order="first"/>
     <projectConfigurable parentId="tools" id="compote.settings" displayName="Compote"
                          instance="compote.intellij.CompoteSettings"/>
   </extensions>
 
   <actions>
-    <action id="Compote.Sync" class="compote.intellij.SyncAction" text="Sync Compote Project"
+    <action id="Compote.Sync" class="compote.intellij.sync.SyncAction" text="Sync Compote Project"
             description="Reads the project with compote model and updates the IntelliJ modules"
             icon="AllIcons.Actions.Refresh">
       <add-to-group group-id="ToolsMenu" anchor="last"/>

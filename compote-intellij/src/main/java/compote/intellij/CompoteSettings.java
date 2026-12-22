@@ -28,7 +28,7 @@ public final class CompoteSettings implements Configurable {
     }
 
     /** Opens this page; on the event dispatch thread. */
-    static void show(Project project) {
+    public static void show(Project project) {
         ShowSettingsUtil.getInstance().showSettingsDialog(project, CompoteSettings.class);
     }
 

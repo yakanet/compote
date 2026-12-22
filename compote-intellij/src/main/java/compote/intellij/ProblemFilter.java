@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
  *
  * @param directory the project directory, which Compote prints paths relative to
  */
-record ProblemFilter(Project project, Path directory) implements Filter {
+public record ProblemFilter(Project project, Path directory) implements Filter {
 
     private static final Pattern LOCATION = Pattern.compile(
             "(?<file>[^\\s:][^:]*\\.java):(?<line>\\d+): (?<severity>error|warning|note): (?<message>.*)");
@@ -28,10 +28,10 @@ record ProblemFilter(Project project, Path directory) implements Filter {
      * @param severity {@code error}, {@code warning} or {@code note}
      * @param message  the first line of the message
      */
-    record Link(String file, int line, int end, String severity, String message) {
+    public record Link(String file, int line, int end, String severity, String message) {
     }
 
-    static Optional<Link> link(String line) {
+    public static Optional<Link> link(String line) {
         var matcher = LOCATION.matcher(line);
         if (!matcher.lookingAt()) {
             return Optional.empty();

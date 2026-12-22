@@ -20,17 +20,17 @@ import java.util.function.Consumer;
  * checkout and its examples), else the one chosen there for every project, else {@code compote} on
  * the PATH. The choices are paths of this machine: workspace and application settings, never shared.
  */
-final class Launcher {
+public final class Launcher {
 
     private static final String CHOSEN_KEY = "compote.executable";
 
     /** What to do when no launcher is found. */
-    static final String MISSING = "No compote launcher found: choose one in Settings | Tools | Compote";
+    public static final String MISSING = "No compote launcher found: choose one in Settings | Tools | Compote";
 
     private Launcher() {
     }
 
-    static Optional<Path> find(Project project) {
+    public static Optional<Path> find(Project project) {
         return chosen(PropertiesComponent.getInstance(project)).or(() -> above(Path.of(project.getBasePath())))
                 .or(() -> chosen(PropertiesComponent.getInstance()))
                 .or(() -> Optional.ofNullable(PathEnvironmentVariableUtil.findFirst("compote")).filter(Launcher::isLauncher));
@@ -40,7 +40,7 @@ final class Launcher {
      * Shows in {@code show} the launcher {@code project} runs, or what to do without one; looked up
      * off the event dispatch thread, since it reads the file system and the PATH.
      */
-    static void showFound(Project project, Consumer<String> show) {
+    public static void showFound(Project project, Consumer<String> show) {
         var application = ApplicationManager.getApplication();
         application.executeOnPooledThread(() -> {
             var text = find(project).map(Path::toString).orElse(MISSING);
@@ -66,7 +66,7 @@ final class Launcher {
         return settings.getValue(CHOSEN_KEY, "");
     }
 
-    static void choose(PropertiesComponent settings, String path) {
+    public static void choose(PropertiesComponent settings, String path) {
         settings.setValue(CHOSEN_KEY, path.strip(), "");
     }
 
@@ -81,7 +81,7 @@ final class Launcher {
     }
 
     /** Asks for the launcher with a file chooser, and keeps the choice; on the event dispatch thread. */
-    static Optional<Path> ask(Project project) {
+    public static Optional<Path> ask(Project project) {
         var descriptor = FileChooserDescriptorFactory.singleFile().withTitle("Compote Launcher")
                 .withDescription("No compote launcher found in the settings, above the project or on the PATH:"
                         + " choose bin/compote of a Compote checkout or distribution.");

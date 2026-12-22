@@ -1,4 +1,4 @@
-package compote.intellij;
+package compote.intellij.run;
 
 import com.intellij.execution.actions.ConfigurationContext;
 import com.intellij.execution.actions.ConfigurationFromContext;
@@ -11,6 +11,7 @@ import com.intellij.psi.PsiElement;
 import com.intellij.psi.util.PsiMethodUtil;
 import com.intellij.psi.util.PsiTreeUtil;
 import com.intellij.psi.util.PsiUtilCore;
+import compote.intellij.CompoteModules;
 import java.util.Optional;
 
 /**
@@ -58,7 +59,7 @@ public final class CompoteRunConfigurationProducer extends LazyRunConfigurationP
     private static Optional<Target> target(ConfigurationContext context) {
         var module = context.getModule();
         var location = context.getPsiLocation();
-        if (module == null || location == null || !ProjectSync.owned(module.getProject()).contains(module.getName())) {
+        if (module == null || location == null || !CompoteModules.owns(module)) {
             return Optional.empty();
         }
         var file = PsiUtilCore.getVirtualFile(location);

@@ -1,4 +1,4 @@
-package compote.intellij;
+package compote.intellij.sync;
 
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.application.WriteAction;
@@ -13,6 +13,7 @@ import com.intellij.openapi.roots.OrderRootType;
 import com.intellij.openapi.roots.impl.ModifiableModelCommitter;
 import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VfsUtilCore;
+import compote.intellij.CompoteModules;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -38,9 +39,6 @@ final class ProjectSync {
     /** The module type of a Java module, stable across IntelliJ versions. */
     private static final String JAVA_MODULE = "JAVA_MODULE";
 
-    /** The names of the modules the syncs of a project created. */
-    private static final String OWNED_KEY = "compote.modules";
-
     /** Per module, the hash of the model it was last configured from. */
     private static final String HASH_KEY = "compote.module.";
 
@@ -52,11 +50,6 @@ final class ProjectSync {
     private static final int MAPPING = 2;
 
     private ProjectSync() {
-    }
-
-    /** Whether a sync already ran on {@code project}. */
-    static boolean isSynced(Project project) {
-        return !owned(project).isEmpty();
     }
 
     /** Applies {@code model} to {@code project}; on the event dispatch thread. */
@@ -80,16 +73,7 @@ final class ProjectSync {
                     ModuleManager.getInstance(project).getModifiableModel()));
         }
         hashes.forEach((name, hash) -> properties.setValue(HASH_KEY + name, hash));
-        properties.setList(OWNED_KEY, model.modules().stream().map(CompoteModel.Module::name).toList());
-    }
-
-    /** The names of the modules the syncs of {@code project} created. */
-    static Set<String> owned(Project project) {
-        var names = PropertiesComponent.getInstance(project).getList(OWNED_KEY);
-        if (names == null) {
-            return Set.of();
-        }
-        return Set.copyOf(names);
+        CompoteModules.own(project, model.modules().stream().map(CompoteModel.Module::name).toList());
     }
 
     /**
@@ -98,7 +82,7 @@ final class ProjectSync {
      */
     private static Map<String, Module> updateModules(Project project, CompoteModel model, Set<String> created) {
         var manager = ModuleManager.getInstance(project).getModifiableModel();
-        var owned = owned(project);
+        var owned = CompoteModules.owned(project);
         var names = model.modules().stream().map(CompoteModel.Module::name).collect(Collectors.toSet());
         var roots = model.modules().stream().map(module -> Path.of(module.root())).collect(Collectors.toSet());
         for (var existing : manager.getModules()) {

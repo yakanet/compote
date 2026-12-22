@@ -1,9 +1,10 @@
-package compote.intellij;
+package compote.intellij.sync;
 
 import com.intellij.notification.NotificationAction;
 import com.intellij.notification.NotificationType;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.startup.ProjectActivity;
+import compote.intellij.CompoteModules;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,7 +26,7 @@ public final class ProjectDetection implements ProjectActivity {
     @Override
     public Object execute(Project project, Continuation<? super Unit> continuation) {
         var base = project.getBasePath();
-        if (ProjectSync.isSynced(project)) {
+        if (CompoteModules.isSynced(project)) {
             CompoteProjectAware.track(project);
         } else if (base != null && looksLikeCompote(Path.of(base))) {
             CompoteSync.notification("Compote project", "Sync it to get its modules and libraries.",

@@ -1,4 +1,4 @@
-package compote.intellij;
+package compote.intellij.sync;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 

@@ -1,7 +1,13 @@
-package compote.intellij;
+package compote.intellij.sync;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
+import com.intellij.execution.ExecutionException;
+import com.intellij.execution.process.CapturingProcessHandler;
+import com.intellij.openapi.progress.ProcessCanceledException;
+import com.intellij.openapi.progress.ProgressIndicator;
+import compote.intellij.CompoteCommand;
+import java.nio.file.Path;
 import java.util.List;
 
 /**
@@ -50,5 +56,28 @@ record CompoteModel(int version, String root, List<Module> modules, List<Problem
                     + " reads version " + VERSION + ": update the plugin or Compote");
         }
         return model;
+    }
+
+    /**
+     * Runs {@code compote model} with {@code command} on {@code projectDirectory}; cancelling
+     * {@code indicator} stops it.
+     *
+     * @throws CompoteException when Compote cannot start, fails, or prints something else than a model
+     */
+    static CompoteModel read(CompoteCommand command, Path projectDirectory, ProgressIndicator indicator) {
+        try {
+            var output = new CapturingProcessHandler(command.commandLine("model", projectDirectory, List.of()))
+                    .runProcessWithProgressIndicator(indicator);
+            if (output.isCancelled()) {
+                throw new ProcessCanceledException();
+            }
+            if (output.getExitCode() != 0) {
+                throw new CompoteException("compote model failed (exit code " + output.getExitCode() + "):\n"
+                        + output.getStderr().strip());
+            }
+            return parse(output.getStdout());
+        } catch (ExecutionException e) {
+            throw new CompoteException("cannot run " + command.executable() + ": " + e.getMessage());
+        }
     }
 }

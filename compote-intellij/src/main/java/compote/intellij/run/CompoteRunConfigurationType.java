@@ -1,4 +1,4 @@
-package compote.intellij;
+package compote.intellij.run;
 
 import com.intellij.execution.RunManager;
 import com.intellij.execution.configurations.ConfigurationTypeUtil;
@@ -7,6 +7,7 @@ import com.intellij.execution.configurations.SimpleConfigurationType;
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.NotNullLazyValue;
+import compote.intellij.CompoteIcons;
 
 /** The Compote run configurations: a Compote command on the project, in a console. */
 public final class CompoteRunConfigurationType extends SimpleConfigurationType {
@@ -19,7 +20,7 @@ public final class CompoteRunConfigurationType extends SimpleConfigurationType {
                 NotNullLazyValue.lazy(() -> CompoteIcons.COMPOTE));
     }
 
-    static CompoteRunConfigurationType instance() {
+    public static CompoteRunConfigurationType instance() {
         return ConfigurationTypeUtil.findConfigurationType(CompoteRunConfigurationType.class);
     }
 
@@ -33,7 +34,7 @@ public final class CompoteRunConfigurationType extends SimpleConfigurationType {
      * first time it is synced unless it already has Compote run configurations; on the event
      * dispatch thread.
      */
-    static void addDefaults(Project project) {
+    public static void addDefaults(Project project) {
         var properties = PropertiesComponent.getInstance(project);
         var runManager = RunManager.getInstance(project);
         var type = instance();
