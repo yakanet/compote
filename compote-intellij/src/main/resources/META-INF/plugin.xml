@@ -1,0 +1,29 @@
+<idea-plugin>
+  <id>compote.intellij</id>
+  <name>Compote</name>
+  <vendor>Compote</vendor>
+  <description><![CDATA[
+    Opens Compote projects, whose only build file is <code>module-info.java</code>: one IntelliJ
+    module per Compote module, with its source and resource folders, the libraries Compote
+    resolves, and the classes Compote extensions generate. Use <b>Tools | Sync Compote Project</b>.
+  ]]></description>
+  <idea-version since-build="263"/>
+  <depends>com.intellij.modules.platform</depends>
+  <depends>com.intellij.modules.java</depends>
+
+  <extensions defaultExtensionNs="com.intellij">
+    <notificationGroup id="Compote" displayType="BALLOON"/>
+    <postStartupActivity implementation="compote.intellij.ProjectDetection"/>
+    <appStarter id="compote-sync" implementation="compote.intellij.HeadlessSync"/>
+    <applicationConfigurable parentId="tools" id="compote.settings" displayName="Compote"
+                             instance="compote.intellij.CompoteSettings"/>
+  </extensions>
+
+  <actions>
+    <action id="Compote.Sync" class="compote.intellij.SyncAction" text="Sync Compote Project"
+            description="Reads the project with compote model and updates the IntelliJ modules"
+            icon="AllIcons.Actions.Refresh">
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+    </action>
+  </actions>
+</idea-plugin>
