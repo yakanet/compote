@@ -55,6 +55,42 @@ class MainTest {
     }
 
     @Test
+    void packagesProject() throws IOException {
+        write("src/main/java/module-info.java", "module demo.app { }\n");
+        write("src/main/java/demo/Main.java", "package demo; public class Main { }\n");
+
+        var exit = run("package");
+
+        assertEquals(Main.OK, exit, err());
+        assertEquals("compiled demo.app: 2 source files -> build/classes\npackaged demo.app -> build/demo.app.jar\n", out());
+        assertTrue(Files.isRegularFile(dir.resolve("build/demo.app.jar")));
+    }
+
+    @Test
+    void runsProjectAndReturnsTheProgramExitCode() throws IOException {
+        write("src/main/java/module-info.java", "module demo.app { }\n");
+        write("src/main/java/demo/Main.java", """
+                package demo;
+
+                public class Main {
+                    public static void main(String[] args) {
+                        System.exit(Integer.parseInt(args[0]) + args.length);
+                    }
+                }
+                """);
+
+        var exit = run("run", "--", "40", "--", "-C");
+
+        assertEquals(43, exit, err());
+    }
+
+    @Test
+    void rejectsProgramArgumentsOutsideRun() {
+        assertEquals(Main.USAGE_ERROR, run("compile", "--", "a"));
+        assertTrue(err().contains("program arguments are only for run"), err());
+    }
+
+    @Test
     void reportsMissingModuleInfoWithItsPath() {
         var exit = run("compile");
 

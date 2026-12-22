@@ -28,9 +28,13 @@ public final class TestJava {
     /** Runs {@code module/mainClass} in a separate JVM and returns its standard output, lines joined. */
     public static String run(List<Path> modulePath, String moduleAndMainClass) {
         var java = Path.of(System.getProperty("java.home"), "bin", "java");
-        var path = joined(modulePath);
+        return run(List.of(java.toString(), "--module-path", joined(modulePath), "-m", moduleAndMainClass));
+    }
+
+    /** Runs {@code command}, which must exit with 0, and returns its standard output, lines joined. */
+    public static String run(List<String> command) {
         try {
-            var process = new ProcessBuilder(List.of(java.toString(), "--module-path", path, "-m", moduleAndMainClass))
+            var process = new ProcessBuilder(command)
                     .redirectErrorStream(true)
                     .start();
             var output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);

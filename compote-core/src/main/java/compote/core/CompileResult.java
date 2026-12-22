@@ -2,6 +2,7 @@ package compote.core;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * A successful compilation.
@@ -11,6 +12,8 @@ import java.util.List;
  * @param sourceCount        how many source files were compiled, module-info.java included
  * @param dependencyCount    how many libraries were resolved, transitive ones included
  * @param runtimeModulePath  the module path to run the module: its classes, then every resolved jar
+ * @param mainClass          the class {@code @MainClass} names, or else the only class with a main method
+ * @param mainClasses        the classes with a {@code public static void main(String[])} method, sorted
  * @param problems           warnings and notes reported along the way
  */
 public record CompileResult(
@@ -19,10 +22,13 @@ public record CompileResult(
         int sourceCount,
         int dependencyCount,
         List<Path> runtimeModulePath,
+        Optional<String> mainClass,
+        List<String> mainClasses,
         List<Problem> problems) {
 
     public CompileResult {
         runtimeModulePath = List.copyOf(runtimeModulePath);
+        mainClasses = List.copyOf(mainClasses);
         problems = List.copyOf(problems);
     }
 }

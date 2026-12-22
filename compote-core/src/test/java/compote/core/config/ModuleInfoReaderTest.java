@@ -203,4 +203,49 @@ class ModuleInfoReaderTest {
         assertTrue(problem.message().contains("module descriptor not found"), problem.message());
         assertTrue(problem.location().file().endsWith("src/main/java/module-info.java"));
     }
+
+    @Test
+    void readsTheMainClass() {
+        var config = read("""
+                import compote.api.MainClass;
+
+                @MainClass("demo.Outer$Inner")
+                module demo.app { }
+                """);
+
+        assertEquals("demo.Outer$Inner", config.mainClass().orElseThrow().binaryName());
+        assertEquals(3, config.mainClass().orElseThrow().location().line());
+        assertTrue(read("module demo.app { }").mainClass().isEmpty());
+    }
+
+    @Test
+    void rejectsAMainClassThatIsNotOneLiteralName() {
+        var failure = readFailure("""
+                import compote.api.MainClass;
+
+                @MainClass("demo." + "App")
+                @MainClass("demo.App")
+                @compote.api.MainClass("not a name")
+                module demo.app { }
+                """);
+
+        assertEquals(List.of(
+                "@MainClass value must be a single string literal, found: \"demo.\" + \"App\"",
+                "@MainClass value must be the binary name of a class, found: not a name"),
+                failure.problems().stream().map(Problem::message).toList());
+    }
+
+    @Test
+    void rejectsASecondMainClass() {
+        var failure = readFailure("""
+                import compote.api.MainClass;
+
+                @MainClass("demo.App")
+                @MainClass("demo.Other")
+                module demo.app { }
+                """);
+
+        assertEquals("@MainClass is already declared on line 3", failure.problems().getFirst().message());
+        assertEquals(4, failure.problems().getFirst().location().line());
+    }
 }

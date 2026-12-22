@@ -1,12 +1,14 @@
 package compote.cli;
 
 import compote.core.BuildException;
+import compote.core.CompileResult;
 import compote.core.Compote;
 import compote.core.Problem;
 import compote.core.ProjectBuild;
 import java.io.PrintStream;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.function.IntSupplier;
 
 /**
  * Entry point of the {@code compote} command.
@@ -22,10 +24,12 @@ public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
     static final int USAGE_ERROR = 2;
 
     private static final String USAGE = """
-            usage: %1$s <command> [options]
+            usage: %1$s <command> [options] [-- <program arguments>]
 
             commands:
               compile          compile src/main/java into build/classes
+              package          compile, then write build/<module>.jar
+              run              compile, then run the main class with the program arguments
 
             options:
               -C, --project <dir>   project directory (default: current directory)
@@ -44,19 +48,21 @@ public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
     int run(String... args) {
         String command = null;
         var project = workingDirectory;
-        for (int i = 0; i < args.length; i++) {
-            var arg = args[i];
+        var options = beforeSeparator(List.of(args));
+        var programArguments = afterSeparator(List.of(args));
+        for (int i = 0; i < options.size(); i++) {
+            var arg = options.get(i);
             switch (arg) {
                 case "-h", "--help" -> {
                     out.print(USAGE);
                     return OK;
                 }
                 case "-C", "--project" -> {
-                    if (i + 1 == args.length) {
+                    if (i + 1 == options.size()) {
                         return usageError("missing directory after " + arg);
                     }
                     i++;
-                    project = workingDirectory.resolve(args[i]);
+                    project = workingDirectory.resolve(options.get(i));
                 }
                 default -> {
                     if (arg.startsWith("-")) {
@@ -72,22 +78,64 @@ public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
         if (command == null) {
             return usageError("missing command");
         }
+        if (!programArguments.isEmpty() && !command.equals("run")) {
+            return usageError("program arguments are only for run");
+        }
+        var build = new ProjectBuild(project);
         return switch (command) {
-            case "compile" -> compile(project);
+            case "compile" -> building(() -> {
+                compiled(build.compile());
+                return OK;
+            });
+            case "package" -> building(() -> {
+                var result = build.packageModule(build.compile());
+                compiled(result.compiled());
+                out.printf("packaged %s -> %s%n", result.compiled().moduleName(),
+                        Problem.displayPath(result.jar(), workingDirectory));
+                return OK;
+            });
+            case "run" -> building(() -> {
+                var compiled = build.compile();
+                compiled(compiled);
+                var runCommand = build.runCommand(compiled, programArguments);
+                out.flush();
+                return runCommand.start();
+            });
             default -> usageError("unknown command: " + command);
         };
     }
 
-    private int compile(Path project) {
+    /** The options and the command: the arguments before {@code --}. */
+    private static List<String> beforeSeparator(List<String> args) {
+        var separator = args.indexOf("--");
+        if (separator < 0) {
+            return args;
+        }
+        return args.subList(0, separator);
+    }
+
+    /** The program arguments: those after the first {@code --}. */
+    private static List<String> afterSeparator(List<String> args) {
+        var separator = args.indexOf("--");
+        if (separator < 0) {
+            return List.of();
+        }
+        return args.subList(separator + 1, args.size());
+    }
+
+    private void compiled(CompileResult result) {
+        report(result.problems());
+        if (result.dependencyCount() > 0) {
+            out.printf("resolved %d dependencies%n", result.dependencyCount());
+        }
+        out.printf("compiled %s: %d source files -> %s%n",
+                result.moduleName(), result.sourceCount(), Problem.displayPath(result.classes(), workingDirectory));
+    }
+
+    /** Runs a command, which returns the exit code or fails with the problems of the build. */
+    private int building(IntSupplier command) {
         try {
-            var result = new ProjectBuild(project).compile();
-            report(result.problems());
-            if (result.dependencyCount() > 0) {
-                out.printf("resolved %d dependencies%n", result.dependencyCount());
-            }
-            out.printf("compiled %s: %d source files -> %s%n",
-                    result.moduleName(), result.sourceCount(), Problem.displayPath(result.classes(), workingDirectory));
-            return OK;
+            return command.getAsInt();
         } catch (BuildException e) {
             report(e.problems());
             long errors = e.problems().stream().filter(Problem::isError).count();

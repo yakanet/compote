@@ -14,11 +14,13 @@ import com.sun.source.util.SourcePositions;
 import com.sun.source.util.Trees;
 import compote.api.Dependency;
 import compote.api.Extension;
+import compote.api.MainClass;
 import compote.core.BuildException;
 import compote.core.Compote;
 import compote.core.Problem;
 import compote.core.SourceLocation;
 import compote.core.config.ModuleConfig.Declaration;
+import compote.core.config.ModuleConfig.MainClassName;
 import compote.core.config.ModuleConfig.Requirement;
 import compote.core.internal.Javac;
 import compote.core.internal.JavacDiagnostics;
@@ -32,9 +34,11 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.lang.model.SourceVersion;
 import javax.tools.DiagnosticCollector;
 import javax.tools.JavaFileObject;
 
@@ -63,8 +67,10 @@ public final class ModuleInfoReader {
         }
     }
 
-    private static final Set<String> KNOWN_ANNOTATIONS = Arrays.stream(Role.values())
-            .flatMap(role -> Stream.of(role.annotation, role.container))
+    private static final String MAIN_CLASS = MainClass.class.getCanonicalName();
+    private static final Set<String> KNOWN_ANNOTATIONS = Stream.concat(
+                    Arrays.stream(Role.values()).flatMap(role -> Stream.of(role.annotation, role.container)),
+                    Stream.of(MAIN_CLASS))
             .collect(Collectors.toUnmodifiableSet());
     private static final String TEXT_BLOCK_DELIMITER = "\"\"\"";
 
@@ -100,6 +106,7 @@ public final class ModuleInfoReader {
         private final Map<Role, List<Declaration>> declarations = new EnumMap<>(Role.class);
         private final Map<LibraryId, SourceLocation> declared = new HashMap<>();
         private final List<Problem> problems = new ArrayList<>();
+        private MainClassName mainClass;
 
         UnitReader(Path file, CompilationUnitTree unit, SourcePositions positions) throws IOException {
             this.file = file;
@@ -129,6 +136,9 @@ public final class ModuleInfoReader {
             }
             for (var annotation : module.getAnnotations()) {
                 var type = qualifiedName(annotation.getAnnotationType());
+                if (type.equals(MAIN_CLASS)) {
+                    readMainClass(annotation);
+                }
                 for (var role : Role.values()) {
                     if (type.equals(role.annotation)) {
                         readDeclaration(role, annotation);
@@ -141,23 +151,37 @@ public final class ModuleInfoReader {
                 throw new BuildException(problems);
             }
             return new ModuleConfig(module.getName().toString(), locationOf(module), requires,
-                    declarations.get(Role.DEPENDENCY), declarations.get(Role.EXTENSION));
+                    declarations.get(Role.DEPENDENCY), declarations.get(Role.EXTENSION), Optional.ofNullable(mainClass));
         }
 
-        private void readDeclaration(Role role, AnnotationTree annotation) {
-            var value = singleValue(annotation);
+        private void readMainClass(AnnotationTree annotation) {
+            var value = stringValue(annotation, MainClass.class.getSimpleName());
             if (value == null) {
                 return;
             }
             var location = locationOf(value);
-            if (!isSingleStringLiteral(value)) {
-                problems.add(Problem.error(location,
-                        "@" + role.simpleName + " value must be a single string literal, found: " + sourceText(value)));
+            var name = (String) value.getValue();
+            if (!SourceVersion.isName(name)) {
+                problems.add(Problem.error(location, "@MainClass value must be the binary name of a class, found: " + name));
                 return;
             }
+            if (mainClass != null) {
+                problems.add(Problem.error(locationOf(annotation),
+                        "@MainClass is already declared on line " + mainClass.location().line()));
+                return;
+            }
+            mainClass = new MainClassName(name, location);
+        }
+
+        private void readDeclaration(Role role, AnnotationTree annotation) {
+            var value = stringValue(annotation, role.simpleName);
+            if (value == null) {
+                return;
+            }
+            var location = locationOf(value);
             Coordinates coordinates;
             try {
-                coordinates = Coordinates.parse((String) ((LiteralTree) value).getValue());
+                coordinates = Coordinates.parse((String) value.getValue());
             } catch (IllegalArgumentException e) {
                 problems.add(Problem.error(location, e.getMessage()));
                 return;
@@ -168,6 +192,20 @@ public final class ModuleInfoReader {
                 return;
             }
             declare(role, new Declaration(coordinates, location));
+        }
+
+        /** The value of {@code annotation}, a single string literal, or null once the problem is reported. */
+        private LiteralTree stringValue(AnnotationTree annotation, String simpleName) {
+            var value = singleValue(annotation);
+            if (value == null) {
+                return null;
+            }
+            if (!isSingleStringLiteral(value)) {
+                problems.add(Problem.error(locationOf(value),
+                        "@" + simpleName + " value must be a single string literal, found: " + sourceText(value)));
+                return null;
+            }
+            return (LiteralTree) value;
         }
 
         /** A library is declared once, whatever its role: two declarations would not say which version wins. */

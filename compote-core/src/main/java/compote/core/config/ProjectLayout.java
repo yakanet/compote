@@ -1,5 +1,6 @@
 package compote.core.config;
 
+import compote.core.internal.FileTrees;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.FileVisitResult;
@@ -11,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
+import java.util.SortedMap;
 
 /**
  * Where things are in a project. The layout is Maven's, so that Compote and Maven can build the
@@ -29,6 +31,10 @@ public record ProjectLayout(Path root) {
 
     public Path mainJava() {
         return root.resolve("src/main/java");
+    }
+
+    public Path mainResources() {
+        return root.resolve("src/main/resources");
     }
 
     public Path moduleInfo() {
@@ -77,6 +83,11 @@ public record ProjectLayout(Path root) {
             throw new UncheckedIOException(e);
         }
         return modules.stream().sorted(Comparator.comparing(ProjectLayout::root)).toList();
+    }
+
+    /** The files of {@link #mainResources()}, by their path below it with {@code /} separators, sorted. */
+    public SortedMap<String, Path> mainResourceFiles() {
+        return FileTrees.files(mainResources());
     }
 
     /** The Java sources of the main source set, sorted so that every build sees the same order. */

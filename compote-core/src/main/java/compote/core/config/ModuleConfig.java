@@ -12,13 +12,15 @@ import java.util.Optional;
  * @param requires     the {@code requires} directives, in source order
  * @param dependencies the {@code @Dependency} declarations, in source order
  * @param extensions   the {@code @Extension} declarations, in source order
+ * @param mainClass    the {@code @MainClass} declaration, if any
  */
 public record ModuleConfig(
         String name,
         SourceLocation location,
         List<Requirement> requires,
         List<Declaration> dependencies,
-        List<Declaration> extensions) {
+        List<Declaration> extensions,
+        Optional<MainClassName> mainClass) {
 
     public ModuleConfig {
         requires = List.copyOf(requires);
@@ -33,6 +35,10 @@ public record ModuleConfig(
 
     /** A {@code requires} directive. */
     public record Requirement(String moduleName, boolean isStatic, boolean isTransitive, SourceLocation location) {
+    }
+
+    /** The class declared with {@code @MainClass}, by its binary name, and where. */
+    public record MainClassName(String binaryName, SourceLocation location) {
     }
 
     /** Maven coordinates declared with {@code @Dependency} or {@code @Extension}, already checked. */

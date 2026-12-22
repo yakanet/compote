@@ -6,6 +6,8 @@ import compote.core.compile.ModuleCompiler;
 import compote.core.compile.ModulePath;
 import compote.core.compile.ModulePathCheck;
 import compote.core.compile.ShippedModule;
+import compote.core.archive.JarWriter;
+import compote.core.config.ModuleConfig;
 import compote.core.config.ModuleConfig.Declaration;
 import compote.core.config.ModuleInfoReader;
 import compote.core.config.ProjectLayout;
@@ -14,9 +16,14 @@ import compote.core.repository.ArtifactStore;
 import compote.core.resolve.DependencyResolver;
 import compote.core.resolve.DependencyResolver.Resolution;
 import compote.core.resolve.DependencyResolver.Root;
+import java.io.File;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.jar.JarFile;
 import java.util.stream.Collectors;
 
 /**
@@ -62,11 +69,77 @@ public record ProjectBuild(Path root, ResolverSettings settings) {
         var runtimeModulePath = new ArrayList<Path>();
         runtimeModulePath.add(layout.mainClasses());
         runtimeModulePath.addAll(modulePath.runtimePath());
-        new ModuleCompiler().compile(new CompileSpec(config.name(), modulePath.compilePath(), sources,
-                layout.mainClasses(), extensions, layout.mainJava(), runtimeModulePath), problems);
+        var mainClasses = new ModuleCompiler().compile(new CompileSpec(config.name(), modulePath.compilePath(), sources,
+                layout.mainClasses(), layout.mainResourceFiles(), extensions, layout.mainJava(), runtimeModulePath), problems);
+        problems.throwIfErrors();
+        var mainClass = mainClass(config, mainClasses, problems);
         problems.throwIfErrors();
         return new CompileResult(config.name(), layout.mainClasses(), sources.size(), dependencies.artifacts().size(),
-                runtimeModulePath, problems.list());
+                runtimeModulePath, mainClass, mainClasses, problems.list());
+    }
+
+    /**
+     * Writes the jar of the compiled module, {@code build/<module>.jar}, reproducibly: see
+     * {@link JarWriter}.
+     *
+     * @throws BuildException when the resources hold a manifest, or {@code SOURCE_DATE_EPOCH} is not a number
+     */
+    public PackageResult packageModule(CompileResult compiled) {
+        var layout = new ProjectLayout(root);
+        var manifest = layout.mainResources().resolve(JarFile.MANIFEST_NAME);
+        if (Files.exists(manifest)) {
+            throw new BuildException(Problem.error(SourceLocation.ofFile(manifest),
+                    "the build writes the jar's manifest: remove this file"));
+        }
+        Instant timestamp;
+        try {
+            timestamp = JarWriter.timestamp(System.getenv());
+        } catch (IllegalArgumentException e) {
+            throw new BuildException(Problem.error(null, e.getMessage()));
+        }
+        var jar = layout.buildDir().resolve(compiled.moduleName() + ".jar");
+        new JarWriter(timestamp).write(jar, compiled.classes(), compiled.mainClass());
+        return new PackageResult(compiled, jar);
+    }
+
+    /**
+     * The command running the compiled module in a JVM of its own, with {@code arguments}.
+     *
+     * @throws BuildException when the module has no main class, or several and no {@code @MainClass}
+     */
+    public RunCommand runCommand(CompileResult compiled, List<String> arguments) {
+        var mainClass = compiled.mainClass().orElseThrow(() -> new BuildException(Problem.error(
+                SourceLocation.ofFile(new ProjectLayout(root).moduleInfo()), noMainClass(compiled))));
+        var command = new ArrayList<String>();
+        command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+        command.addAll(List.of("--module-path", compiled.runtimeModulePath().stream().map(Path::toString)
+                .collect(Collectors.joining(File.pathSeparator))));
+        command.addAll(List.of("-m", compiled.moduleName() + "/" + mainClass));
+        command.addAll(arguments);
+        return new RunCommand(command);
+    }
+
+    private static String noMainClass(CompileResult compiled) {
+        if (compiled.mainClasses().isEmpty()) {
+            return "no main class: no class of " + compiled.moduleName() + " has a public static void main(String[]) method";
+        }
+        return "several main classes: " + String.join(", ", compiled.mainClasses()) + "; choose one with @MainClass";
+    }
+
+    /** The class {@code @MainClass} names, which must have a main method, or else the only class with one. */
+    private static Optional<String> mainClass(ModuleConfig config, List<String> mainClasses, Problems problems) {
+        if (config.mainClass().isPresent()) {
+            var declared = config.mainClass().get();
+            if (!mainClasses.contains(declared.binaryName())) {
+                problems.add(Problem.error(declared.location(), "@MainClass " + declared.binaryName() + ": "
+                        + config.name() + " has no class of that name with a public static void main(String[]) method"));
+            }
+            return Optional.of(declared.binaryName());
+        }
+        if (mainClasses.size() == 1) {
+            return Optional.of(mainClasses.getFirst());
+        }
+        return Optional.empty();
     }
 
     /**

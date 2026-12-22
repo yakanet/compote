@@ -8,6 +8,7 @@ import compote.core.SourceLocation;
 import compote.core.internal.FileTrees;
 import compote.core.internal.Javac;
 import compote.core.internal.JavacDiagnostics;
+import compote.core.internal.Parallel;
 import compote.core.internal.Problems;
 import java.io.File;
 import java.io.IOException;
@@ -24,13 +25,23 @@ import javax.annotation.processing.Processor;
 /** Compiles one module with a fresh in-process javac task. */
 public final class ModuleCompiler {
 
-    /** Compiles {@code spec}, adding javac's diagnostics to {@code problems}. */
-    public void compile(CompileSpec spec, Problems problems) {
+    /** Files copied at once: enough for a disk, far below the open files a process may hold. */
+    private static final int CONCURRENT_COPIES = 16;
+
+    /**
+     * Compiles {@code spec}, adding javac's diagnostics to {@code problems}. Resources are copied
+     * first, so that processors and the actions run once compiled see them.
+     *
+     * @return the classes with a {@code public static void main(String[])} method, sorted by binary name
+     */
+    public List<String> compile(CompileSpec spec, Problems problems) {
         FileTrees.deleteRecursively(spec.classes());
+        copyResources(spec);
         var otherOutput = new StringWriter();
         var compiler = Javac.systemCompiler();
         boolean success;
         ExtensionCompilation compilation;
+        MainMethods mainMethods;
         try (var files = Javac.fileManager(compiler, null)) {
             Files.createDirectories(spec.classes());
             var task = (JavacTask) compiler.getTask(
@@ -40,6 +51,8 @@ public final class ModuleCompiler {
                     options(spec),
                     null,
                     files.getJavaFileObjectsFromPaths(spec.sources()));
+            mainMethods = new MainMethods(task);
+            task.addTaskListener(mainMethods);
             compilation = new ExtensionCompilation(spec.moduleName(), task, new ArrayList<>(), new ArrayList<>());
             spec.extensions().forEach(extension -> extension.install(compilation));
             // An explicit list, even empty, turns off processor discovery on the module path.
@@ -54,10 +67,30 @@ public final class ModuleCompiler {
         }
         if (!success) {
             problems.add(Problem.error(null, "compilation failed"));
-            return;
+            return List.of();
         }
         var compiled = new Compiled(spec.moduleName(), spec.classes(), spec.sourceRoot(), spec.runtimeModulePath(), problems);
         compilation.afterCompile().forEach(action -> action.accept(compiled));
+        return mainMethods.found();
+    }
+
+    /** Copies the resources on virtual threads, their directories created first. */
+    private static void copyResources(CompileSpec spec) {
+        var targets = spec.resources().keySet().stream().map(spec.classes()::resolve).toList();
+        try {
+            for (var directory : targets.stream().map(Path::getParent).distinct().sorted().toList()) {
+                Files.createDirectories(directory);
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        Parallel.map(List.copyOf(spec.resources().entrySet()), CONCURRENT_COPIES, resource -> {
+            try {
+                return Files.copy(resource.getValue(), spec.classes().resolve(resource.getKey()));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
     }
 
     /** javac options; fixed and ordered, so that the same sources always give the same class files. */
