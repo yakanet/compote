@@ -41,18 +41,34 @@ public record ModuleGraph(Map<String, ModuleConfig> modules) {
             }
         }
         for (var config : configs) {
-            for (var extension : config.extensionModules()) {
-                if (!modules.containsKey(extension.moduleName())) {
-                    problems.add(Problem.error(extension.location(), "no module " + extension.moduleName()
-                            + " in this project; @Extension names a module of the project, or the Maven coordinates"
-                            + " group:artifact:version of an extension"));
-                }
-            }
+            checkExists(config.extensionModules(), "@Extension", modules, problems);
+            checkExists(config.testModules(), "@TestDependency", modules, problems);
         }
         if (!problems.isEmpty()) {
             throw new BuildException(problems);
         }
         return new ModuleGraph(modules);
+    }
+
+    private static void checkExists(List<ModuleReference> references, String annotation, Map<String, ModuleConfig> modules,
+                                    List<Problem> problems) {
+        for (var reference : references) {
+            if (!modules.containsKey(reference.moduleName())) {
+                problems.add(Problem.error(reference.location(), "no module " + reference.moduleName()
+                        + " in this project; " + annotation + " names a module of the project, or Maven coordinates"
+                        + " group:artifact:version"));
+            }
+        }
+    }
+
+    /**
+     * The project modules the tests of {@code module} run with, in build order: those it requires,
+     * directly or not, then those its {@code @TestDependency} name and the modules they require.
+     */
+    public List<ModuleConfig> testUpstream(ModuleConfig module, List<ModuleConfig> ordered) {
+        var starts = new ArrayList<>(internalRequires(module));
+        starts.addAll(module.testModules());
+        return closure(starts, ordered).stream().filter(candidate -> !candidate.equals(module)).toList();
     }
 
     /**
@@ -111,8 +127,13 @@ public record ModuleGraph(Map<String, ModuleConfig> modules) {
 
     /** The project modules {@code module} requires, directly or not, in build order. */
     public List<ModuleConfig> upstream(ModuleConfig module, List<ModuleConfig> ordered) {
+        return closure(internalRequires(module), ordered);
+    }
+
+    /** The modules {@code starts} name and those they require, directly or not, in build order. */
+    private List<ModuleConfig> closure(List<ModuleReference> starts, List<ModuleConfig> ordered) {
         var reached = new HashSet<String>();
-        var pending = new ArrayList<>(internalRequires(module));
+        var pending = new ArrayList<>(starts);
         while (!pending.isEmpty()) {
             var edge = pending.removeLast();
             if (reached.add(edge.moduleName())) {

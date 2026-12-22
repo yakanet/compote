@@ -78,6 +78,65 @@ class ModuleTestsTest {
                 + " @TestDependency(\"org.junit.jupiter:junit-jupiter:6.1.3\")", problem.message());
     }
 
+    @Test
+    void reportsATestDependencyNamingNoModule() {
+        new TestProject(dir).moduleInfo("""
+                @compote.api.TestDependency("demo.nope")
+                module demo.app {
+                    requires static compote.api;
+                }
+                """);
+
+        var problem = assertThrows(BuildException.class, () -> new ProjectBuild(dir).testAll()).problems().getFirst();
+
+        assertEquals("no module demo.nope in this project; @TestDependency names a module of the project, or Maven"
+                + " coordinates group:artifact:version", problem.message());
+    }
+
+    @Tag("network")
+    @Test
+    void runsTestsWithModulesOfTheProjectAndOfTheJdkTheModuleDoesNotRequire() {
+        var root = dir.resolve("project");
+        new TestProject(root)
+                .file("app/src/main/java/module-info.java", """
+                        @compote.api.TestDependency("org.junit.jupiter:junit-jupiter:6.1.3")
+                        @compote.api.TestDependency("demo.fixtures")
+                        @compote.api.TestDependency("java.xml")
+                        module demo.app {
+                            requires static compote.api;
+                        }
+                        """)
+                .file("app/src/main/java/demo/app/Calc.java", CALC)
+                .file("app/src/test/java/demo/app/CalcTest.java", """
+                        package demo.app;
+
+                        import static org.junit.jupiter.api.Assertions.assertEquals;
+
+                        import org.junit.jupiter.api.Test;
+
+                        class CalcTest {
+                            @Test
+                            void twiceTheFixture() throws Exception {
+                                assertEquals(42, Calc.twice(demo.fixtures.Fixtures.HALF));
+                                javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder();
+                            }
+                        }
+                        """)
+                .file("fixtures/src/main/java/module-info.java", "module demo.fixtures { exports demo.fixtures; }\n")
+                .file("fixtures/src/main/java/demo/fixtures/Fixtures.java", """
+                        package demo.fixtures;
+
+                        public final class Fixtures {
+                            public static final int HALF = 21;
+                        }
+                        """);
+
+        var tests = new ProjectBuild(root).testAll();
+
+        assertEquals(List.of("demo.app"), tests.stream().map(TestRun::moduleName).toList());
+        assertEquals(0, tests.getFirst().command().start());
+    }
+
     @Tag("network")
     @Test
     void runsPackagePrivateTestsAgainstPackagePrivateCode() {

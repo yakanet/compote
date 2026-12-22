@@ -131,8 +131,8 @@ class ProjectExtensionTest {
         var problem = assertThrows(BuildException.class, build::compileAll).problems().getFirst();
 
         assertEquals(1, problem.location().line(), problem.toString());
-        assertEquals("no module demo.nope in this project; @Extension names a module of the project, or the Maven"
-                + " coordinates group:artifact:version of an extension", problem.message());
+        assertEquals("no module demo.nope in this project; @Extension names a module of the project, or Maven"
+                + " coordinates group:artifact:version", problem.message());
     }
 
     @Test

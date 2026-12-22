@@ -5,17 +5,28 @@ import compote.core.internal.Parallel;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.Executors;
 
 /**
  * The command running a module in a JVM of its own.
  *
- * @param command the program and its arguments
+ * @param command   the program and its arguments
+ * @param directory where it runs, or empty for Compote's own working directory
  */
-public record RunCommand(List<String> command) {
+public record RunCommand(List<String> command, Optional<Path> directory) {
 
     public RunCommand {
         command = List.copyOf(command);
+    }
+
+    public RunCommand(List<String> command) {
+        this(command, Optional.empty());
+    }
+
+    /** The same command, run in {@code directory}. */
+    public RunCommand in(Path directory) {
+        return new RunCommand(command, Optional.of(directory));
     }
 
     /**
@@ -38,7 +49,9 @@ public record RunCommand(List<String> command) {
      */
     public int start() {
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-            return Parallel.join(executor.submit(() -> new ProcessBuilder(command).inheritIO().start().waitFor()));
+            var process = new ProcessBuilder(command).inheritIO();
+            directory.ifPresent(dir -> process.directory(dir.toFile()));
+            return Parallel.join(executor.submit(() -> process.start().waitFor()));
         }
     }
 }

@@ -16,7 +16,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.jar.JarFile;
 import java.util.stream.Collectors;
@@ -55,30 +57,41 @@ public record ProjectBuild(Path root, ResolverSettings settings) {
      * @throws BuildException with the file, line and cause of every error found
      */
     public List<CompileResult> compileAll() {
-        return build((builder, layout, module, upstream) -> {
+        return build(session -> {
         });
     }
 
     /**
      * Compiles every module of the project as {@link #compileAll} does, then the tests of each
-     * module that has some, {@code src/test/java}, into the module itself.
+     * module that has some, {@code src/test/java}, into the module itself. Tests are compiled once
+     * every module is built, since they may use any module of the project.
      *
      * @return the tests to run, in build order
      * @throws BuildException with the file, line and cause of every error found
      */
     public List<TestRun> testAll() {
         var tests = new ArrayList<TestRun>();
-        build((builder, layout, module, upstream) -> builder.buildTests(layout, module, upstream).ifPresent(tests::add));
+        build(session -> session.ordered().forEach(config -> session.buildTests(config).ifPresent(tests::add)));
         return tests;
     }
 
-    /** Work done on each module once built, while the libraries of the build are at hand. */
-    private interface AfterModule {
-        void accept(ModuleBuilder builder, ProjectLayout layout, ModuleBuilder.Built module, List<ModuleBuilder.Built> upstream);
+    /** A build of the project once every module is built, while the libraries of the build are at hand. */
+    private record Session(ModuleBuilder builder, ModuleGraph graph, List<ModuleConfig> ordered,
+                           Map<String, ModuleBuilder.Built> built) {
+
+        Optional<TestRun> buildTests(ModuleConfig config) {
+            var module = built.get(config.name());
+            return builder.buildTests(new ProjectLayout(module.result().root()), module,
+                    builtOf(built, graph.testUpstream(config, ordered)));
+        }
     }
 
-    /** Builds every module in build order, running {@code after} on each; returns them compiled, in that order. */
-    private List<CompileResult> build(AfterModule after) {
+    private static List<ModuleBuilder.Built> builtOf(Map<String, ModuleBuilder.Built> built, List<ModuleConfig> modules) {
+        return modules.stream().map(module -> built.get(module.name())).toList();
+    }
+
+    /** Builds every module in build order, then runs {@code after}; returns them compiled, in that order. */
+    private List<CompileResult> build(Consumer<Session> after) {
         var layouts = new ProjectLayout(root).modules();
         if (layouts.isEmpty()) {
             layouts = List.of(new ProjectLayout(root));
@@ -105,11 +118,11 @@ public record ProjectBuild(Path root, ResolverSettings settings) {
             var builder = new ModuleBuilder(new DependencyResolver(store), graph.modules().keySet());
             for (var config : ordered) {
                 var layout = layoutOf.get(config.name());
-                var upstream = graph.upstream(config, ordered).stream().map(module -> built.get(module.name())).toList();
+                var upstream = builtOf(built, graph.upstream(config, ordered));
                 var module = builder.build(layout, config, upstream, built);
                 built.put(config.name(), module);
-                after.accept(builder, layout, module, upstream);
             }
+            after.accept(new Session(builder, graph, ordered, built));
         }
         return ordered.stream().map(config -> built.get(config.name()).result()).toList();
     }

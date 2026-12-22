@@ -75,7 +75,7 @@ public record ModuleBuilder(DependencyResolver resolver, Set<String> projectModu
         problems.throwIfErrors();
 
         var sources = layout.mainSources();
-        var runtimeModulePath = prepend(layout.mainClasses(), modulePath.runtimePath());
+        var runtimeModulePath = concat(List.of(layout.mainClasses()), modulePath.runtimePath());
         var mainClasses = new ModuleCompiler().compile(new CompileSpec(config.name(), modulePath.compilePath(), sources,
                 layout.mainClasses(), layout.mainResourceFiles(), extensions, layout.mainJava(), runtimeModulePath,
                 Optional.empty()), problems);
@@ -91,20 +91,23 @@ public record ModuleBuilder(DependencyResolver resolver, Set<String> projectModu
      * Compiles the module's tests, {@code src/test/java}, into the module itself: javac patches the
      * module with them, so they see its packages and need no {@code exports}. Their dependencies
      * are resolved with the module's own, in one graph, so that the tests run against the
-     * versions the module was built with. The tests run with JUnit's console launcher, whose
-     * version follows the JUnit Platform the test engine uses unless the module declares it.
+     * versions the module was built with. {@code testUpstream} holds the project modules the tests
+     * run with: those the module requires and those its {@code @TestDependency} name, with the
+     * modules they require. The tests run with
+     * JUnit's console launcher, whose version follows the JUnit Platform the test engine uses
+     * unless the module declares it, in the module's directory.
      *
      * @return the command running the tests, or empty when the module has none
      * @throws compote.core.BuildException with the file, line and cause of every error found
      */
-    public Optional<TestRun> buildTests(ProjectLayout layout, Built main, List<Built> upstream) {
+    public Optional<TestRun> buildTests(ProjectLayout layout, Built main, List<Built> testUpstream) {
         var config = main.config();
         var sources = layout.testSources();
         if (sources.isEmpty()) {
             return Optional.empty();
         }
         var problems = new Problems();
-        var roots = new ArrayList<>(dependencyRoots(config, upstream));
+        var roots = new ArrayList<>(dependencyRoots(config, testUpstream));
         roots.addAll(roots(config.testDependencies(), true));
         var resolution = resolve(roots, problems);
         problems.throwIfErrors();
@@ -114,20 +117,24 @@ public record ModuleBuilder(DependencyResolver resolver, Set<String> projectModu
             roots.add(launcher.get());
             resolution = resolve(roots, problems);
         }
-        var modulePath = modulePath(config, upstream, Extensions.shippedActiveIn(config), resolution, problems);
+        var modulePath = modulePath(config, testUpstream, Extensions.shippedActiveIn(config), resolution, problems);
         problems.throwIfErrors();
 
-        var runtimePath = prepend(layout.mainClasses(), modulePath.runtimePath());
-        new ModuleCompiler().compile(new CompileSpec(config.name(), prepend(layout.mainClasses(), modulePath.compilePath()),
-                sources, layout.testClasses(), layout.testResourceFiles(), List.of(), layout.testJava(), runtimePath,
-                Optional.of(new CompileSpec.Patch(modulePath.compileModules()))), problems);
+        var jdkModules = config.testJdkModules();
+        var runtimePath = concat(List.of(layout.mainClasses()), modulePath.runtimePath());
+        new ModuleCompiler().compile(new CompileSpec(config.name(), concat(List.of(layout.mainClasses()),
+                modulePath.compilePath()), sources, layout.testClasses(), layout.testResourceFiles(), List.of(),
+                layout.testJava(), runtimePath, Optional.of(new CompileSpec.Patch(concat(modulePath.compileModules(),
+                jdkModules)))), problems);
         problems.throwIfErrors();
 
         var name = config.name();
+        var runtimeReads = concat(modulePath.runtimeModules(), jdkModules);
+        var addModules = concat(List.of("ALL-MODULE-PATH"), jdkModules);
         var arguments = new ArrayList<>(List.of("--patch-module", name + "=" + layout.testClasses(),
-                "--add-modules", "ALL-MODULE-PATH", "--add-reads", name + "=" + String.join(",", modulePath.runtimeModules())));
+                "--add-modules", String.join(",", addModules), "--add-reads", name + "=" + String.join(",", runtimeReads)));
         arguments.addAll(JUnitPlatform.launcherArguments(name, packages(layout.testClasses())));
-        return Optional.of(new TestRun(name, RunCommand.onModulePath(runtimePath, arguments)));
+        return Optional.of(new TestRun(name, RunCommand.onModulePath(runtimePath, arguments).in(layout.root())));
     }
 
     /** The packages holding classes below {@code classes}, sorted. */
@@ -162,8 +169,8 @@ public record ModuleBuilder(DependencyResolver resolver, Set<String> projectModu
                 resolution.artifacts(), problems);
     }
 
-    private static List<Path> prepend(Path first, List<Path> rest) {
-        return Stream.concat(Stream.of(first), rest.stream()).toList();
+    private static <T> List<T> concat(List<T> first, List<T> second) {
+        return Stream.concat(first.stream(), second.stream()).toList();
     }
 
     private static List<Root> roots(List<Declaration> declarations, boolean direct) {

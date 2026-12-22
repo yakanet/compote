@@ -28,6 +28,7 @@ import compote.core.internal.Javac;
 import compote.core.internal.JavacDiagnostics;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.module.ModuleFinder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -35,6 +36,7 @@ import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -54,20 +56,25 @@ import javax.tools.JavaFileObject;
  */
 public final class ModuleInfoReader {
 
-    /** What a configuration annotation declares; each one has a repeatable form and its container. */
+    /**
+     * What a configuration annotation declares; each one has a repeatable form and its container,
+     * and may name a module of the project instead of Maven coordinates.
+     */
     private enum Role {
-        DEPENDENCY(Dependency.class, Dependency.List.class),
-        TEST_DEPENDENCY(TestDependency.class, TestDependency.List.class),
-        EXTENSION(Extension.class, Extension.List.class);
+        DEPENDENCY(Dependency.class, Dependency.List.class, false),
+        TEST_DEPENDENCY(TestDependency.class, TestDependency.List.class, true),
+        EXTENSION(Extension.class, Extension.List.class, true);
 
         private final String annotation;
         private final String container;
         private final String simpleName;
+        private final boolean namesModules;
 
-        Role(Class<?> annotation, Class<?> container) {
+        Role(Class<?> annotation, Class<?> container, boolean namesModules) {
             this.annotation = annotation.getCanonicalName();
             this.container = container.getCanonicalName();
             this.simpleName = annotation.getSimpleName();
+            this.namesModules = namesModules;
         }
     }
 
@@ -109,7 +116,8 @@ public final class ModuleInfoReader {
         private final CharSequence source;
         private final Map<Role, List<Declaration>> declarations = new EnumMap<>(Role.class);
         private final Map<LibraryId, SourceLocation> declared = new HashMap<>();
-        private final Map<String, ModuleReference> extensionModules = new LinkedHashMap<>();
+        private final Map<Role, Map<String, ModuleReference>> moduleReferences = new EnumMap<>(Role.class);
+        private final Set<String> testJdkModules = new LinkedHashSet<>();
         private final List<Problem> problems = new ArrayList<>();
         private MainClassName mainClass;
 
@@ -120,6 +128,7 @@ public final class ModuleInfoReader {
             this.source = unit.getSourceFile().getCharContent(true);
             for (var role : Role.values()) {
                 declarations.put(role, new ArrayList<>());
+                moduleReferences.put(role, new LinkedHashMap<>());
             }
         }
 
@@ -156,7 +165,9 @@ public final class ModuleInfoReader {
                 throw new BuildException(problems);
             }
             return new ModuleConfig(module.getName().toString(), locationOf(module), requires,
-                    declarations.get(Role.DEPENDENCY), declarations.get(Role.TEST_DEPENDENCY), declarations.get(Role.EXTENSION), new ArrayList<>(extensionModules.values()),
+                    declarations.get(Role.DEPENDENCY), declarations.get(Role.TEST_DEPENDENCY), modules(Role.TEST_DEPENDENCY),
+                    List.copyOf(testJdkModules),
+                    declarations.get(Role.EXTENSION), modules(Role.EXTENSION),
                     Optional.ofNullable(mainClass));
         }
 
@@ -186,8 +197,13 @@ public final class ModuleInfoReader {
             }
             var location = locationOf(value);
             var text = (String) value.getValue();
-            if (role == Role.EXTENSION && SourceVersion.isName(text)) {
-                declareExtensionModule(new ModuleReference(text, location));
+            if (role == Role.TEST_DEPENDENCY && ModuleFinder.ofSystem().find(text).isPresent()) {
+                // A module of the JDK running Compote, which also runs the tests.
+                testJdkModules.add(text);
+                return;
+            }
+            if (role.namesModules && SourceVersion.isName(text)) {
+                declareModule(role, new ModuleReference(text, location));
                 return;
             }
             Coordinates coordinates;
@@ -219,8 +235,12 @@ public final class ModuleInfoReader {
             return (LiteralTree) value;
         }
 
-        private void declareExtensionModule(ModuleReference module) {
-            var previous = extensionModules.putIfAbsent(module.moduleName(), module);
+        private List<ModuleReference> modules(Role role) {
+            return new ArrayList<>(moduleReferences.get(role).values());
+        }
+
+        private void declareModule(Role role, ModuleReference module) {
+            var previous = moduleReferences.get(role).putIfAbsent(module.moduleName(), module);
             if (previous != null) {
                 problems.add(Problem.error(module.location(),
                         module.moduleName() + " is already declared on line " + previous.location().line()));
