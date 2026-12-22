@@ -118,6 +118,7 @@ class MainTest {
 
         assertEquals(Main.BUILD_FAILED, exit);
         assertTrue(err().startsWith("src/main/java/demo/Main.java:4: error: ';' expected"), err());
+        assertTrue(err().endsWith("build failed: 1 error(s)\n"), err());
     }
 
     @Test

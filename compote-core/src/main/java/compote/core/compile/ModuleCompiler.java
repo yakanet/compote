@@ -72,7 +72,10 @@ public final class ModuleCompiler {
             problems.add(Problem.note(null, other));
         }
         if (!success) {
-            problems.add(Problem.error(null, "compilation failed"));
+            // javac's errors already fail the build: one more would only be counted with them.
+            if (reported.stream().noneMatch(Problem::isError)) {
+                problems.add(Problem.error(null, "compilation failed"));
+            }
             return List.of();
         }
         var compiled = new Compiled(spec.moduleName(), spec.classes(), spec.sourceRoot(), spec.runtimeModulePath(), problems);
