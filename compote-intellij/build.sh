@@ -18,6 +18,8 @@ if [ ! -d "$idea/lib" ]; then
 fi
 platform="$idea/lib/*:$idea/plugins/java/lib/*:$idea/plugins/java/lib/modules/*"
 
+# The plugin has Compote's version, which plugin.xml leaves out: IntelliJ would show its own build number.
+version=$(sed -n 's|^  <version>\(.*\)</version>$|\1|p' "$here/../pom.xml" | head -n 1)
 junit_version=$(sed -n 's|.*<junit.version>\(.*\)</junit.version>.*|\1|p' "$here/../pom.xml")
 m2="$HOME/.m2/repository"
 junit="$m2/org/junit/jupiter/junit-jupiter-api/$junit_version/junit-jupiter-api-$junit_version.jar"
@@ -35,6 +37,8 @@ echo "compiling the plugin"
 "${bin}javac" --release 21 -encoding UTF-8 -Xlint:all,-processing,-serial -d "$build/classes" -cp "$platform" \
   $(find "$here/src/main/java" -name '*.java' | sort)
 cp -R "$here/src/main/resources/." "$build/classes/"
+sed "s|</name>|</name>\n  <version>$version</version>|" "$here/src/main/resources/META-INF/plugin.xml" \
+  > "$build/classes/META-INF/plugin.xml"
 
 echo "testing it"
 "${bin}javac" --release 21 -encoding UTF-8 -d "$build/test-classes" -cp "$build/classes:$platform:$junit" \
@@ -45,4 +49,4 @@ echo "testing it"
 echo "packaging it"
 "${bin}jar" --create --file "$build/plugin/compote-intellij/lib/compote-intellij.jar" -C "$build/classes" .
 "${bin}jar" --create --no-manifest --file "$build/compote-intellij.zip" -C "$build/plugin" compote-intellij
-echo "plugin -> $build/compote-intellij.zip"
+echo "plugin $version -> $build/compote-intellij.zip"
