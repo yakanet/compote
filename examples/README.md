@@ -11,6 +11,7 @@ mvn -B -q compile                                    # the development launcher 
 bin/compote run -C examples/guava-indexed -- primes 12
 bin/compote run -C examples/rest-server              # then: curl localhost:8080/books
 bin/compote run -C examples/checked-regex -- examples/checked-regex/access.log
+bin/compote run -C examples/typed-config           # then: curl 'localhost:8080/hello?name=you'
 ```
 
 `bin/compote package -C <example>` writes `build/<module>.jar`, a reproducible modular jar;
@@ -95,4 +96,35 @@ examples/checked-regex/logs/src/main/java/demo/logs/Request.java:24: error: inva
 ```sh
 bin/compote run -C examples/checked-regex -- examples/checked-regex/access.log   # requests by status class, top paths
 bin/compote test -C examples/checked-regex      # the tests of both modules, the extension's included
+```
+
+## typed-config
+
+A greeting server on the JDK's HTTP server (`jdk.httpserver`), `demo.greeter`, whose settings
+come from `src/main/resources/demo/greeter/application.properties` and are checked while the
+module is built.
+
+- `Settings` is a record with one component per key, nested records for the prefixes
+  (`greeting.max-name-length` is `greeting().maxNameLength()`): the file's types are Java's.
+- `Settings.load()` is `@Comptime` and `@Singleton`: while the module is built, it reads the file
+  and fills the record by reflection (`Binder`); the class file holds the result, a single `ldc`
+  (`javap -c -p -cp build/classes demo.greeter.Settings`), and the jakarta.inject container gives
+  it to `Greeter`. At runtime nothing reads the file, parses it or reflects on the record.
+- A value of the wrong type, a missing key or an unknown key (a typo) fails the build, every
+  problem of the file at once. The error sits at `Settings.load()`; its message names the line of
+  the file for each problem. With `server.port=eighty` and
+  `greeting.styel=plain`:
+
+```
+examples/typed-config/src/main/java/demo/greeter/Settings.java:28: error: @Comptime load failed: demo.greeter.ConfigException: demo/greeter/application.properties:3: server.port: "eighty" is not an integer; demo/greeter/application.properties: missing key greeting.style; demo/greeter/application.properties:7: unknown key greeting.styel
+```
+
+The values are fixed when the module is built: changing them means building again, which is the
+point (a wrong file never reaches a running server), and the limit (no per-environment value at
+runtime without code of your own).
+
+```sh
+bin/compote run -C examples/typed-config
+curl 'localhost:8080/hello?name=Ada'      # Hello, Ada!
+bin/compote test -C examples/typed-config  # the settings, the greeter, and what a wrong file reports
 ```
