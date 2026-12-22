@@ -152,7 +152,3 @@ Compote is young and opinionated:
   (`settings.xml`) are planned; SNAPSHOT versions and version ranges are refused.
 - Every build compiles every module: there is no incremental build yet.
 - "Compote" is a code name.
-
-## Why "Compote"?
-
-Because that is what you get when you cook down a pom.
