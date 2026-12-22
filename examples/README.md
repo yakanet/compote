@@ -10,6 +10,7 @@ From the root of the repository, with a JDK 25:
 mvn -B -q compile                                    # the development launcher runs from target/classes
 bin/compote run -C examples/guava-indexed -- primes 12
 bin/compote run -C examples/rest-server              # then: curl localhost:8080/books
+bin/compote run -C examples/checked-regex -- examples/checked-regex/access.log
 ```
 
 `bin/compote package -C <example>` writes `build/<module>.jar`, a reproducible modular jar;
@@ -63,4 +64,35 @@ bin/compote run -C examples/rest-server -- 8080
 curl localhost:8080/health          # ok, and the number of book requests served
 curl localhost:8080/books           # the catalog, as JSON
 curl localhost:8080/books/2         # one book; an unknown id gives 404
+```
+
+## checked-regex
+
+A project of two modules whose compile-time check is written in the project itself, in Java: no
+plugin to publish, no annotation processor jar to install.
+
+- `checks/`, module `demo.checks`: a Compote extension (`provides compote.api.spi.CompoteExtension`).
+  `RegexCheck`, a javac `TaskListener`, looks at each class once analyzed and compiles every regular
+  expression given as a constant to `Pattern.compile`, `Pattern.matches` or a regex method of
+  `String` (`matches`, `replaceAll`, `replaceFirst`, `split`, `splitWithDelimiters`). A constant is
+  a literal, a `static final` constant, `+` of constants, and `|` of constant flags, so a pattern
+  assembled from named parts is checked whole, with its flags (`Pattern.LITERAL` accepts `"("`).
+  Anything else is only known at runtime and left alone. Its tests run the check in a javac of
+  their own, on sources held in memory.
+- `logs/`, module `demo.logs`: summarizes access logs (Common Log Format). It declares
+  `@Extension("demo.checks")`: Compote builds `demo.checks` first, loads it into javac while
+  compiling `demo.logs`, and keeps it out of `demo.logs`'s module path and distribution
+  (`build/dist/lib` holds `demo.logs.jar` alone).
+
+An invalid expression fails the build at its line, instead of the program at runtime. With a
+missing `)` in `Request.STATUS` and `replaceFirst("?.*", "")`:
+
+```
+examples/checked-regex/logs/src/main/java/demo/logs/Request.java:16: error: invalid regular expression "(?<address>\d{1,3}(?:\.\d{1,3}){3}) \S+ \S+ \[[^\]]+\] "(?<method>[A-Z]+) (?<path>\S+) HTTP/[\d.]+" (?<status>\d{3} (?:\d+|-)": Unclosed group at index 125
+examples/checked-regex/logs/src/main/java/demo/logs/Request.java:24: error: invalid regular expression "?.*": Dangling meta character '?' at index 0
+```
+
+```sh
+bin/compote run -C examples/checked-regex -- examples/checked-regex/access.log   # requests by status class, top paths
+bin/compote test -C examples/checked-regex      # the tests of both modules, the extension's included
 ```
