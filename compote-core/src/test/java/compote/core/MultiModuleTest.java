@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -44,7 +46,35 @@ class MultiModuleTest {
 
     @Test
     void buildsEachModuleAfterTheModulesItRequiresAndRunsWithTheirDependencies() {
-        var project = new TestProject(dir.resolve("project"))
+        var project = appAndLib();
+        var build = build(project.root());
+
+        var compiled = build.compileAll();
+
+        assertEquals(List.of("demo.lib", "demo.app"), compiled.stream().map(CompileResult::moduleName).toList());
+        var app = build.moduleToRun(compiled, null);
+        assertEquals("demo.app", app.moduleName());
+        assertEquals("hello 1.0 from lib", TestJava.run(build.runCommand(app, List.of()).command()));
+    }
+
+    @Test
+    void distributesAModuleWithTheModulesItRequiresAndTheirDependencies() throws IOException {
+        var project = appAndLib();
+        var build = build(project.root());
+        var compiled = build.compileAll();
+
+        var dist = build.distribute(compiled, build.moduleToRun(compiled, null));
+
+        assertEquals(project.root().resolve("app/build/dist"), dist);
+        try (var jars = Files.list(dist.resolve("lib"))) {
+            assertEquals(List.of("demo.app.jar", "demo.lib.jar", "words-1.0.jar"),
+                    jars.map(jar -> jar.getFileName().toString()).sorted().toList());
+        }
+        assertEquals("hello 1.0 from lib", TestJava.run(List.of("sh", dist.resolve("bin/demo.app").toString())));
+    }
+
+    private TestProject appAndLib() {
+        return new TestProject(dir.resolve("project"))
                 .file("app/src/main/java/module-info.java", "module demo.app { requires demo.lib; }\n")
                 .file("app/src/main/java/demo/app/Main.java", """
                         package demo.app;
@@ -75,14 +105,6 @@ class MultiModuleTest {
                         }
                         """)
                 .file("examples/other/src/main/java/module-info.java", "module not.built { }\n");
-        var build = build(project.root());
-
-        var compiled = build.compileAll();
-
-        assertEquals(List.of("demo.lib", "demo.app"), compiled.stream().map(CompileResult::moduleName).toList());
-        var app = build.moduleToRun(compiled, null);
-        assertEquals("demo.app", app.moduleName());
-        assertEquals("hello 1.0 from lib", TestJava.run(build.runCommand(app, List.of()).command()));
     }
 
     @Test

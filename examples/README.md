@@ -12,7 +12,9 @@ bin/compote run -C examples/guava-indexed -- primes 12
 bin/compote run -C examples/rest-server              # then: curl localhost:8080/books
 ```
 
-`bin/compote package -C <example>` writes `build/<module>.jar`, a reproducible modular jar.
+`bin/compote package -C <example>` writes `build/<module>.jar`, a reproducible modular jar;
+`bin/compote dist -C <example>` writes `build/dist/`, with every module in `lib/` and a launcher
+script in `bin/` (`examples/guava-indexed/build/dist/bin/demo.tools primes 5`).
 
 ## guava-indexed
 

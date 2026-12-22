@@ -30,10 +30,11 @@ public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
               compile          compile src/main/java into build/classes
               package          compile, then write build/<module>.jar
               run              compile, then run the main class with the program arguments
+              dist             package, then write build/dist: lib/ with every module, bin/<module>
 
             options:
               -C, --project <dir>   project directory (default: current directory)
-              --module <name>       the module to run, when several have a main class
+              --module <name>       the module to run or distribute, when several have a main class
               -h, --help            show this help
             """.formatted(Compote.NAME);
 
@@ -94,21 +95,24 @@ public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
         var moduleName = module;
         return switch (command) {
             case "compile" -> building(() -> {
-                build.compileAll().forEach(this::compiled);
+                compileAll(build);
                 return OK;
             });
             case "package" -> building(() -> {
-                var compiled = build.compileAll();
-                compiled.forEach(this::compiled);
-                for (var result : compiled) {
+                for (var result : compileAll(build)) {
                     var jar = build.packageModule(result).jar();
                     out.printf("packaged %s -> %s%n", result.moduleName(), Problem.displayPath(jar, workingDirectory));
                 }
                 return OK;
             });
+            case "dist" -> building(() -> {
+                var compiled = compileAll(build);
+                var dist = build.distribute(compiled, build.moduleToRun(compiled, moduleName));
+                out.printf("distribution -> %s%n", Problem.displayPath(dist, workingDirectory));
+                return OK;
+            });
             case "run" -> building(() -> {
-                var compiled = build.compileAll();
-                compiled.forEach(this::compiled);
+                var compiled = compileAll(build);
                 var runCommand = build.runCommand(build.moduleToRun(compiled, moduleName), programArguments);
                 out.flush();
                 return runCommand.start();
@@ -133,6 +137,13 @@ public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
             return List.of();
         }
         return args.subList(separator + 1, args.size());
+    }
+
+    /** Compiles every module of the project, reporting each one. */
+    private List<CompileResult> compileAll(ProjectBuild build) {
+        var compiled = build.compileAll();
+        compiled.forEach(this::compiled);
+        return compiled;
     }
 
     private void compiled(CompileResult result) {

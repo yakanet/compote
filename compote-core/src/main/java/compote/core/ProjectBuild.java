@@ -1,5 +1,6 @@
 package compote.core;
 
+import compote.core.archive.Distribution;
 import compote.core.archive.JarWriter;
 import compote.core.config.ModuleConfig;
 import compote.core.config.ModuleInfoReader;
@@ -9,12 +10,15 @@ import compote.core.project.ModuleGraph;
 import compote.core.repository.ArtifactStore;
 import compote.core.resolve.DependencyResolver;
 import java.io.File;
+import java.lang.module.ModuleFinder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Optional;
+import java.util.function.Function;
 import java.util.jar.JarFile;
 import java.util.stream.Collectors;
 
@@ -96,15 +100,59 @@ public record ProjectBuild(Path root, ResolverSettings settings) {
             throw new BuildException(Problem.error(SourceLocation.ofFile(manifest),
                     "the build writes the jar's manifest: remove this file"));
         }
+        var jar = layout.buildDir().resolve(compiled.moduleName() + ".jar");
+        writeJar(jar, compiled.classes(), compiled.mainClass());
+        return new PackageResult(compiled, jar);
+    }
+
+    /** Writes a jar of {@code classes} at the time {@code SOURCE_DATE_EPOCH} gives, or the default one. */
+    private static void writeJar(Path jar, Path classes, Optional<String> mainClass) {
         Instant timestamp;
         try {
             timestamp = JarWriter.timestamp(System.getenv());
         } catch (IllegalArgumentException e) {
             throw new BuildException(Problem.error(null, e.getMessage()));
         }
-        var jar = layout.buildDir().resolve(compiled.moduleName() + ".jar");
-        new JarWriter(timestamp).write(jar, compiled.classes(), compiled.mainClass());
-        return new PackageResult(compiled, jar);
+        new JarWriter(timestamp).write(jar, classes, mainClass);
+    }
+
+    /** The name of the module compiled into {@code classes}. */
+    private static String moduleName(Path classes) {
+        return ModuleFinder.of(classes).findAll().stream().findFirst()
+                .map(reference -> reference.descriptor().name())
+                .orElseThrow(() -> new IllegalStateException("no module in " + classes));
+    }
+
+    /**
+     * Writes {@code build/dist/} next to {@code app}: {@code lib/} with the jar of the module, of
+     * the project modules it requires and of its dependencies, and {@code bin/<module>}, a script
+     * running it with {@code java --module-path lib -m module/main}. Modules and their
+     * {@code module-info}, signatures and services stay as they are: nothing is merged.
+     *
+     * @param compiled every module of the build, so that the project modules {@code app} requires
+     *                 are packaged too
+     * @throws BuildException when {@code app} has no main class
+     */
+    public Path distribute(List<CompileResult> compiled, CompileResult app) {
+        var moduleAndMain = moduleAndMain(app);
+        var byClasses = compiled.stream().collect(Collectors.toMap(CompileResult::classes, Function.identity()));
+        var build = new ProjectLayout(app.root()).buildDir();
+        var jars = new ArrayList<Path>();
+        for (var entry : app.runtimeModulePath()) {
+            if (byClasses.containsKey(entry)) {
+                jars.add(packageModule(byClasses.get(entry)).jar());
+            } else if (Files.isDirectory(entry)) {
+                // A module shipped with Compote, when Compote runs from its build output.
+                var jar = build.resolve("shipped").resolve(moduleName(entry) + ".jar");
+                writeJar(jar, entry, Optional.empty());
+                jars.add(jar);
+            } else {
+                jars.add(entry);
+            }
+        }
+        var distribution = new Distribution(build.resolve("dist"), moduleAndMain);
+        distribution.write(jars);
+        return distribution.root();
     }
 
     /**
@@ -113,15 +161,24 @@ public record ProjectBuild(Path root, ResolverSettings settings) {
      * @throws BuildException when the module has no main class, or several and no {@code @MainClass}
      */
     public RunCommand runCommand(CompileResult compiled, List<String> arguments) {
-        var mainClass = compiled.mainClass().orElseThrow(() -> new BuildException(Problem.error(
-                SourceLocation.ofFile(new ProjectLayout(compiled.root()).moduleInfo()), noMainClass(compiled))));
         var command = new ArrayList<String>();
         command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
         command.addAll(List.of("--module-path", compiled.runtimeModulePath().stream().map(Path::toString)
                 .collect(Collectors.joining(File.pathSeparator))));
-        command.addAll(List.of("-m", compiled.moduleName() + "/" + mainClass));
+        command.addAll(List.of("-m", moduleAndMain(compiled)));
         command.addAll(arguments);
         return new RunCommand(command);
+    }
+
+    /**
+     * {@code module/main class}, as {@code java -m} takes it.
+     *
+     * @throws BuildException when the module has no main class, or several and no {@code @MainClass}
+     */
+    private static String moduleAndMain(CompileResult compiled) {
+        var mainClass = compiled.mainClass().orElseThrow(() -> new BuildException(Problem.error(
+                SourceLocation.ofFile(new ProjectLayout(compiled.root()).moduleInfo()), noMainClass(compiled))));
+        return compiled.moduleName() + "/" + mainClass;
     }
 
     /**
