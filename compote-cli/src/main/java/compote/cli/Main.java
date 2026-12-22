@@ -7,6 +7,7 @@ import compote.core.Problem;
 import compote.core.ProjectBuild;
 import java.io.PrintStream;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntSupplier;
 
@@ -30,6 +31,7 @@ public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
               compile          compile src/main/java into build/classes
               package          compile, then write build/<module>.jar
               run              compile, then run the main class with the program arguments
+              test             compile, then compile src/test/java into each module and run its tests
               dist             package, then write build/dist: lib/ with every module, bin/<module>
 
             options:
@@ -117,6 +119,7 @@ public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
                 out.flush();
                 return runCommand.start();
             });
+            case "test" -> building(() -> test(build));
             default -> usageError("unknown command: " + command);
         };
     }
@@ -137,6 +140,28 @@ public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
             return List.of();
         }
         return args.subList(separator + 1, args.size());
+    }
+
+    /** Runs the tests of every module that has some, each in a JVM of its own; fails if any fails. */
+    private int test(ProjectBuild build) {
+        var runs = build.testAll();
+        if (runs.isEmpty()) {
+            out.println("no tests: no module has src/test/java");
+            return OK;
+        }
+        var failed = new ArrayList<String>();
+        for (var run : runs) {
+            out.printf("testing %s%n", run.moduleName());
+            out.flush();
+            if (run.command().start() != OK) {
+                failed.add(run.moduleName());
+            }
+        }
+        if (!failed.isEmpty()) {
+            err.printf("tests failed in %s%n", String.join(", ", failed));
+            return BUILD_FAILED;
+        }
+        return OK;
     }
 
     /** Compiles every module of the project, reporting each one. */

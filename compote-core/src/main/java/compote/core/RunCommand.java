@@ -1,6 +1,9 @@
 package compote.core;
 
+import compote.core.internal.Javac;
 import compote.core.internal.Parallel;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executors;
 
@@ -13,6 +16,18 @@ public record RunCommand(List<String> command) {
 
     public RunCommand {
         command = List.copyOf(command);
+    }
+
+    /**
+     * {@code java --module-path <modulePath> <arguments>}, with the java launcher of the JDK
+     * running Compote.
+     */
+    public static RunCommand onModulePath(List<Path> modulePath, List<String> arguments) {
+        var command = new ArrayList<String>();
+        command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
+        command.addAll(List.of("--module-path", Javac.path(modulePath)));
+        command.addAll(arguments);
+        return new RunCommand(command);
     }
 
     /**

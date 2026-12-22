@@ -10,7 +10,6 @@ import compote.core.internal.Javac;
 import compote.core.internal.JavacDiagnostics;
 import compote.core.internal.Parallel;
 import compote.core.internal.Problems;
-import java.io.File;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.io.UncheckedIOException;
@@ -20,7 +19,6 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.function.Consumer;
-import java.util.stream.Collectors;
 import javax.annotation.processing.Processor;
 
 /** Compiles one module with a fresh in-process javac task. */
@@ -104,8 +102,12 @@ public final class ModuleCompiler {
     /** javac options; fixed and ordered, so that the same sources always give the same class files. */
     private static List<String> options(CompileSpec spec) {
         var options = new ArrayList<String>(Javac.baseOptions());
-        var modulePath = spec.modulePath().stream().map(Path::toString).collect(Collectors.joining(File.pathSeparator));
-        options.addAll(List.of("--module-path", modulePath, "-d", spec.classes().toString()));
+        options.addAll(List.of("--module-path", Javac.path(spec.modulePath()), "-d", spec.classes().toString()));
+        spec.patch().ifPresent(patch -> {
+            var reads = String.join(",", patch.reads());
+            options.addAll(List.of("--patch-module", spec.moduleName() + "=" + spec.sourceRoot(), "--add-modules", reads,
+                    "--add-reads", spec.moduleName() + "=" + reads));
+        });
         return options;
     }
 

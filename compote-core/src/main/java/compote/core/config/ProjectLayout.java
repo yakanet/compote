@@ -52,6 +52,19 @@ public record ProjectLayout(Path root) {
         return buildDir().resolve("classes");
     }
 
+    public Path testJava() {
+        return root.resolve("src/test/java");
+    }
+
+    public Path testResources() {
+        return root.resolve("src/test/resources");
+    }
+
+    /** The tests' output, which patches the module's classes when the tests run. */
+    public Path testClasses() {
+        return buildDir().resolve("test-classes");
+    }
+
     /**
      * The modules of the project rooted here: this directory when it is a module, otherwise the
      * modules found below it, sorted by path. The search skips hidden directories and
@@ -93,13 +106,24 @@ public record ProjectLayout(Path root) {
         return FileTrees.files(mainResources());
     }
 
+    /** The files of {@link #testResources()}, by their path below it with {@code /} separators, sorted. */
+    public SortedMap<String, Path> testResourceFiles() {
+        return FileTrees.files(testResources());
+    }
+
     /** The Java sources of the main source set, sorted so that every build sees the same order. */
     public List<Path> mainSources() {
-        try (var files = Files.find(mainJava(), Integer.MAX_VALUE,
-                (file, attributes) -> attributes.isRegularFile() && file.getFileName().toString().endsWith(".java"))) {
-            return files.sorted().toList();
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
+        return javaSources(mainJava());
+    }
+
+    /** The Java sources of the tests, sorted; none when there is no {@code src/test/java}. */
+    public List<Path> testSources() {
+        return javaSources(testJava());
+    }
+
+    private static List<Path> javaSources(Path directory) {
+        return FileTrees.files(directory).values().stream()
+                .filter(file -> file.getFileName().toString().endsWith(".java"))
+                .toList();
     }
 }

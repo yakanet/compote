@@ -1,9 +1,12 @@
 package compote.core.internal;
 
 import compote.core.Compote;
+import java.io.File;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 import javax.tools.DiagnosticListener;
 import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
@@ -37,5 +40,10 @@ public final class Javac {
     public static StandardJavaFileManager fileManager(
             JavaCompiler compiler, DiagnosticListener<? super JavaFileObject> listener) {
         return compiler.getStandardFileManager(listener, Locale.ROOT, StandardCharsets.UTF_8);
+    }
+
+    /** {@code entries} as one option value, such as that of {@code --module-path}. */
+    public static String path(List<Path> entries) {
+        return entries.stream().map(Path::toString).collect(Collectors.joining(File.pathSeparator));
     }
 }

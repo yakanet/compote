@@ -4,6 +4,7 @@ import compote.api.spi.CompoteExtension;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * Everything one javac task needs, decided before compiling.
@@ -17,10 +18,24 @@ import java.util.Map;
  *                   no processor by itself
  * @param sourceRoot        the directory of the sources, for the extensions working after javac
  * @param runtimeModulePath what the module runs with, its classes first, for the same extensions
+ * @param patch             present when the sources are not a module of their own but patch the
+ *                          module named, already compiled on the module path, as tests do
  */
 public record CompileSpec(String moduleName, List<Path> modulePath, List<Path> sources, Path classes,
                           Map<String, Path> resources, List<CompoteExtension> extensions, Path sourceRoot,
-                          List<Path> runtimeModulePath) {
+                          List<Path> runtimeModulePath, Optional<Patch> patch) {
+
+    /**
+     * Sources compiled into a module that is already compiled, from {@code sourceRoot}.
+     *
+     * @param reads the modules of the path the sources may use beyond those the module requires
+     */
+    public record Patch(List<String> reads) {
+
+        public Patch {
+            reads = List.copyOf(reads);
+        }
+    }
 
     public CompileSpec {
         modulePath = List.copyOf(modulePath);

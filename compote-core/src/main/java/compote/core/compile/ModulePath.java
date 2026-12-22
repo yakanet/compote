@@ -80,4 +80,14 @@ public record ModulePath(List<Entry> entries) {
     public List<Path> runtimePath() {
         return entries.stream().filter(Entry::runtime).map(Entry::path).toList();
     }
+
+    /** The names of the modules on the compile path, sorted. */
+    public List<String> compileModules() {
+        return entries.stream().filter(Entry::compile).map(Entry::moduleName).sorted().toList();
+    }
+
+    /** The names of the modules on the runtime path, sorted. */
+    public List<String> runtimeModules() {
+        return entries.stream().filter(Entry::runtime).map(Entry::moduleName).sorted().toList();
+    }
 }

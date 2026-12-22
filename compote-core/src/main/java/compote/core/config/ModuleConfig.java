@@ -11,6 +11,7 @@ import java.util.Optional;
  * @param location     where the module is declared
  * @param requires     the {@code requires} directives, in source order
  * @param dependencies the {@code @Dependency} declarations, in source order
+ * @param testDependencies the {@code @TestDependency} declarations, in source order
  * @param extensions   the {@code @Extension} declarations of Maven coordinates, in source order
  * @param extensionModules the {@code @Extension} declarations naming a module of the project,
  *                     in source order
@@ -21,6 +22,7 @@ public record ModuleConfig(
         SourceLocation location,
         List<Requirement> requires,
         List<Declaration> dependencies,
+        List<Declaration> testDependencies,
         List<Declaration> extensions,
         List<ModuleReference> extensionModules,
         Optional<MainClassName> mainClass) {
@@ -28,6 +30,7 @@ public record ModuleConfig(
     public ModuleConfig {
         requires = List.copyOf(requires);
         dependencies = List.copyOf(dependencies);
+        testDependencies = List.copyOf(testDependencies);
         extensions = List.copyOf(extensions);
         extensionModules = List.copyOf(extensionModules);
     }
@@ -49,7 +52,7 @@ public record ModuleConfig(
     public record ModuleReference(String moduleName, SourceLocation location) {
     }
 
-    /** Maven coordinates declared with {@code @Dependency} or {@code @Extension}, already checked. */
+    /** Maven coordinates declared with {@code @Dependency}, {@code @TestDependency} or {@code @Extension}, already checked. */
     public record Declaration(Coordinates coordinates, SourceLocation location) {
     }
 }

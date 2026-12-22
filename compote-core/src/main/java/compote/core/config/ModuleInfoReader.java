@@ -15,6 +15,7 @@ import com.sun.source.util.Trees;
 import compote.api.Dependency;
 import compote.api.Extension;
 import compote.api.MainClass;
+import compote.api.TestDependency;
 import compote.core.BuildException;
 import compote.core.Compote;
 import compote.core.Problem;
@@ -56,6 +57,7 @@ public final class ModuleInfoReader {
     /** What a configuration annotation declares; each one has a repeatable form and its container. */
     private enum Role {
         DEPENDENCY(Dependency.class, Dependency.List.class),
+        TEST_DEPENDENCY(TestDependency.class, TestDependency.List.class),
         EXTENSION(Extension.class, Extension.List.class);
 
         private final String annotation;
@@ -154,7 +156,7 @@ public final class ModuleInfoReader {
                 throw new BuildException(problems);
             }
             return new ModuleConfig(module.getName().toString(), locationOf(module), requires,
-                    declarations.get(Role.DEPENDENCY), declarations.get(Role.EXTENSION), new ArrayList<>(extensionModules.values()),
+                    declarations.get(Role.DEPENDENCY), declarations.get(Role.TEST_DEPENDENCY), declarations.get(Role.EXTENSION), new ArrayList<>(extensionModules.values()),
                     Optional.ofNullable(mainClass));
         }
 

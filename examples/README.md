@@ -26,6 +26,8 @@ A command line tool, `demo.tools`.
 - `@Indexed` (an extension shipped with Compote, active because the module
   `requires static compote.indexed`): the commands are listed at compile time in
   `demo.tools.IndexedClasses`, as class literals. Nothing scans the class path at runtime.
+- Tests: `@TestDependency("org.junit.jupiter:junit-jupiter:...")`, and `src/test/java` compiled into
+  the module, so `PrimesTest` calls the package-private `Primes.table()` without any `exports`.
 - `@Comptime`: `Primes.table()` computes the first 10,000 primes with Guava's `IntMath.isPrime`
   while the module is built. The method body is replaced by a single `ldc` of a dynamic constant;
   no prime test runs at runtime (`javap -c -p -cp build/classes demo.tools.Primes`).
@@ -33,6 +35,7 @@ A command line tool, `demo.tools`.
 ```sh
 bin/compote run -C examples/guava-indexed                       # commands: case, primes
 bin/compote run -C examples/guava-indexed -- case hello_world   # helloWorld
+bin/compote test -C examples/guava-indexed                      # JUnit tests compiled into the module
 ```
 
 ## rest-server

@@ -67,6 +67,16 @@ class MainTest {
     }
 
     @Test
+    void testsNothingWithoutTestSources() throws IOException {
+        write("src/main/java/module-info.java", "module demo.app { }\n");
+
+        var exit = run("test");
+
+        assertEquals(Main.OK, exit, err());
+        assertEquals("no tests: no module has src/test/java\n", out());
+    }
+
+    @Test
     void runsProjectAndReturnsTheProgramExitCode() throws IOException {
         write("src/main/java/module-info.java", "module demo.app { }\n");
         write("src/main/java/demo/Main.java", """

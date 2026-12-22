@@ -1,7 +1,10 @@
 package compote.core.project;
 
+import compote.api.spi.CompoteExtension;
 import compote.core.CompileResult;
 import compote.core.Problem;
+import compote.core.RunCommand;
+import compote.core.TestRun;
 import compote.core.compile.CompileSpec;
 import compote.core.compile.Extensions;
 import compote.core.compile.ModuleCompiler;
@@ -12,6 +15,7 @@ import compote.core.config.ModuleConfig;
 import compote.core.config.ModuleConfig.Declaration;
 import compote.core.config.ModuleConfig.Requirement;
 import compote.core.config.ProjectLayout;
+import compote.core.internal.FileTrees;
 import compote.core.internal.Problems;
 import compote.core.resolve.DependencyResolver;
 import compote.core.resolve.DependencyResolver.Resolution;
@@ -22,6 +26,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -55,9 +61,7 @@ public record ModuleBuilder(DependencyResolver resolver, Set<String> projectModu
      */
     public Built build(ProjectLayout layout, ModuleConfig config, List<Built> upstream, Map<String, Built> builtSoFar) {
         var problems = new Problems();
-        var roots = new ArrayList<Root>(roots(config.dependencies(), true));
-        upstream.forEach(built -> roots.addAll(roots(built.config().dependencies(), false)));
-        var dependencies = resolve(roots, problems);
+        var dependencies = resolve(dependencyRoots(config, upstream), problems);
         var extensionArtifacts = resolve(roots(config.extensions(), true), problems);
         problems.throwIfErrors();
 
@@ -66,26 +70,100 @@ public record ModuleBuilder(DependencyResolver resolver, Set<String> projectModu
         extensions.addAll(Extensions.declared(config.extensions(), extensionArtifacts.artifacts(), problems));
         extensions.addAll(Extensions.ofProjectModules(config.extensionModules(),
                 name -> builtSoFar.get(name).result().runtimeModulePath(), problems));
-        var shipped = ShippedModule.withAnnotationsOf(shippedExtensions).stream()
-                .filter(module -> !projectModules.contains(module.name()))
-                .toList();
-        var modulePath = ModulePath.of(shipped, requiredAtRuntime(config, upstream), projectEntries(config, upstream),
-                dependencies.artifacts(), problems);
+        var modulePath = modulePath(config, upstream, shippedExtensions, dependencies, problems);
         ModulePathCheck.check(config, modulePath, problems);
         problems.throwIfErrors();
 
         var sources = layout.mainSources();
-        var runtimeModulePath = new ArrayList<Path>();
-        runtimeModulePath.add(layout.mainClasses());
-        runtimeModulePath.addAll(modulePath.runtimePath());
+        var runtimeModulePath = prepend(layout.mainClasses(), modulePath.runtimePath());
         var mainClasses = new ModuleCompiler().compile(new CompileSpec(config.name(), modulePath.compilePath(), sources,
-                layout.mainClasses(), layout.mainResourceFiles(), extensions, layout.mainJava(), runtimeModulePath), problems);
+                layout.mainClasses(), layout.mainResourceFiles(), extensions, layout.mainJava(), runtimeModulePath,
+                Optional.empty()), problems);
         problems.throwIfErrors();
         var mainClass = mainClass(config, mainClasses, problems);
         problems.throwIfErrors();
         var result = new CompileResult(config.name(), layout.root(), layout.mainClasses(), sources.size(),
                 dependencies.artifacts().size(), runtimeModulePath, mainClass, mainClasses, problems.list());
         return new Built(result, config);
+    }
+
+    /**
+     * Compiles the module's tests, {@code src/test/java}, into the module itself: javac patches the
+     * module with them, so they see its packages and need no {@code exports}. Their dependencies
+     * are resolved with the module's own, in one graph, so that the tests run against the
+     * versions the module was built with. The tests run with JUnit's console launcher, whose
+     * version follows the JUnit Platform the test engine uses unless the module declares it.
+     *
+     * @return the command running the tests, or empty when the module has none
+     * @throws compote.core.BuildException with the file, line and cause of every error found
+     */
+    public Optional<TestRun> buildTests(ProjectLayout layout, Built main, List<Built> upstream) {
+        var config = main.config();
+        var sources = layout.testSources();
+        if (sources.isEmpty()) {
+            return Optional.empty();
+        }
+        var problems = new Problems();
+        var roots = new ArrayList<>(dependencyRoots(config, upstream));
+        roots.addAll(roots(config.testDependencies(), true));
+        var resolution = resolve(roots, problems);
+        problems.throwIfErrors();
+        var location = config.testDependencies().stream().map(Declaration::location).findFirst().orElse(config.location());
+        var launcher = JUnitPlatform.missingLauncher(resolution, config.name(), location);
+        if (launcher.isPresent()) {
+            roots.add(launcher.get());
+            resolution = resolve(roots, problems);
+        }
+        var modulePath = modulePath(config, upstream, Extensions.shippedActiveIn(config), resolution, problems);
+        problems.throwIfErrors();
+
+        var runtimePath = prepend(layout.mainClasses(), modulePath.runtimePath());
+        new ModuleCompiler().compile(new CompileSpec(config.name(), prepend(layout.mainClasses(), modulePath.compilePath()),
+                sources, layout.testClasses(), layout.testResourceFiles(), List.of(), layout.testJava(), runtimePath,
+                Optional.of(new CompileSpec.Patch(modulePath.compileModules()))), problems);
+        problems.throwIfErrors();
+
+        var name = config.name();
+        var arguments = new ArrayList<>(List.of("--patch-module", name + "=" + layout.testClasses(),
+                "--add-modules", "ALL-MODULE-PATH", "--add-reads", name + "=" + String.join(",", modulePath.runtimeModules())));
+        arguments.addAll(JUnitPlatform.launcherArguments(name, packages(layout.testClasses())));
+        return Optional.of(new TestRun(name, RunCommand.onModulePath(runtimePath, arguments)));
+    }
+
+    /** The packages holding classes below {@code classes}, sorted. */
+    private static SortedSet<String> packages(Path classes) {
+        var packages = new TreeSet<String>();
+        for (var file : FileTrees.files(classes).keySet()) {
+            var slash = file.lastIndexOf('/');
+            if (file.endsWith(".class") && slash > 0) {
+                packages.add(file.substring(0, slash).replace('/', '.'));
+            }
+        }
+        return packages;
+    }
+
+    /** The module's own dependencies, which keep their version, then those of the project modules it requires. */
+    private static List<Root> dependencyRoots(ModuleConfig config, List<Built> upstream) {
+        var roots = new ArrayList<Root>(roots(config.dependencies(), true));
+        upstream.forEach(built -> roots.addAll(roots(built.config().dependencies(), false)));
+        return roots;
+    }
+
+    /**
+     * The module path of {@code config}: the shipped modules its extensions need, except those the
+     * project replaces, then the project modules it requires, then the resolved libraries.
+     */
+    private ModulePath modulePath(ModuleConfig config, List<Built> upstream, List<CompoteExtension> shippedExtensions,
+                                  Resolution resolution, Problems problems) {
+        var shipped = ShippedModule.withAnnotationsOf(shippedExtensions).stream()
+                .filter(module -> !projectModules.contains(module.name()))
+                .toList();
+        return ModulePath.of(shipped, requiredAtRuntime(config, upstream), projectEntries(config, upstream),
+                resolution.artifacts(), problems);
+    }
+
+    private static List<Path> prepend(Path first, List<Path> rest) {
+        return Stream.concat(Stream.of(first), rest.stream()).toList();
     }
 
     private static List<Root> roots(List<Declaration> declarations, boolean direct) {

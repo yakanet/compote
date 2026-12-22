@@ -9,7 +9,6 @@ import compote.core.project.ModuleBuilder;
 import compote.core.project.ModuleGraph;
 import compote.core.repository.ArtifactStore;
 import compote.core.resolve.DependencyResolver;
-import java.io.File;
 import java.lang.module.ModuleFinder;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -56,6 +55,30 @@ public record ProjectBuild(Path root, ResolverSettings settings) {
      * @throws BuildException with the file, line and cause of every error found
      */
     public List<CompileResult> compileAll() {
+        return build((builder, layout, module, upstream) -> {
+        });
+    }
+
+    /**
+     * Compiles every module of the project as {@link #compileAll} does, then the tests of each
+     * module that has some, {@code src/test/java}, into the module itself.
+     *
+     * @return the tests to run, in build order
+     * @throws BuildException with the file, line and cause of every error found
+     */
+    public List<TestRun> testAll() {
+        var tests = new ArrayList<TestRun>();
+        build((builder, layout, module, upstream) -> builder.buildTests(layout, module, upstream).ifPresent(tests::add));
+        return tests;
+    }
+
+    /** Work done on each module once built, while the libraries of the build are at hand. */
+    private interface AfterModule {
+        void accept(ModuleBuilder builder, ProjectLayout layout, ModuleBuilder.Built module, List<ModuleBuilder.Built> upstream);
+    }
+
+    /** Builds every module in build order, running {@code after} on each; returns them compiled, in that order. */
+    private List<CompileResult> build(AfterModule after) {
         var layouts = new ProjectLayout(root).modules();
         if (layouts.isEmpty()) {
             layouts = List.of(new ProjectLayout(root));
@@ -81,8 +104,11 @@ public record ProjectBuild(Path root, ResolverSettings settings) {
         try (var store = new ArtifactStore(settings)) {
             var builder = new ModuleBuilder(new DependencyResolver(store), graph.modules().keySet());
             for (var config : ordered) {
+                var layout = layoutOf.get(config.name());
                 var upstream = graph.upstream(config, ordered).stream().map(module -> built.get(module.name())).toList();
-                built.put(config.name(), builder.build(layoutOf.get(config.name()), config, upstream, built));
+                var module = builder.build(layout, config, upstream, built);
+                built.put(config.name(), module);
+                after.accept(builder, layout, module, upstream);
             }
         }
         return ordered.stream().map(config -> built.get(config.name()).result()).toList();
@@ -162,13 +188,9 @@ public record ProjectBuild(Path root, ResolverSettings settings) {
      * @throws BuildException when the module has no main class, or several and no {@code @MainClass}
      */
     public RunCommand runCommand(CompileResult compiled, List<String> arguments) {
-        var command = new ArrayList<String>();
-        command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
-        command.addAll(List.of("--module-path", compiled.runtimeModulePath().stream().map(Path::toString)
-                .collect(Collectors.joining(File.pathSeparator))));
-        command.addAll(List.of("-m", moduleAndMain(compiled)));
+        var command = new ArrayList<String>(List.of("-m", moduleAndMain(compiled)));
         command.addAll(arguments);
-        return new RunCommand(command);
+        return RunCommand.onModulePath(compiled.runtimeModulePath(), command);
     }
 
     /**
