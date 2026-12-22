@@ -2,7 +2,7 @@
 
 A Java build tool whose configuration is `module-info.java` (annotations, parsed, never executed) and whose extensions run inside javac: compile-time code generation and validation, computed values embedded at build time (comptime), compile-time dependency injection. "Compote" is a code name: the tool name lives in `Compote.NAME` and the `compote` package prefix.
 
-Plan, decisions and their rationale: `.claude/plans/2026-12-21-compote-plan.md` (read it before changing architecture; decisions are numbered D1 to D15).
+Plan, decisions and their rationale: `.claude/plans/2026-12-21-compote-plan.md` (read it before changing architecture; decisions are numbered D1 to D17; company repositories: `2026-12-22-repositories.md`; open adoption questions: `2026-12-22-adoption.md`).
 
 ## Commands
 

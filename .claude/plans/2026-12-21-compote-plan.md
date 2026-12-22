@@ -66,6 +66,7 @@ Ce que Compote fait différemment :
 ### D7. Cache et dépôts
 - **Réutiliser `~/.m2/repository`** (pas de re-téléchargement, cohérent avec le bootstrap Maven), avec Maven Central comme seul dépôt distant en v1.
 - Pas de lecture de `settings.xml` en v1 (miroirs, proxy, auth) : il faudrait `maven-settings-builder` et ses dépendances. À ajouter si un miroir d'entreprise devient nécessaire.
+- Revu le 2026-12-22 : la raison ne tient plus depuis D8 (`compote.core.pom` lit déjà du XML avec `java.xml`). Recommandé : lire un sous-ensemble de `~/.m2/settings.xml` pour ce qui relève de la machine (miroirs, identifiants, proxys, dépôt local, mode hors ligne) et déclarer les dépôts du projet dans `module-info.java` (`@Repository`). Détail et étapes : `.claude/plans/2026-12-22-repositories.md`.
 
 ### D8. DÉCIDÉ : résolveur maison, sans Maven Resolver (option D)
 
@@ -214,6 +215,25 @@ Choix à trancher :
 
 Pour aller au bout de la vision, un projet doit pouvoir contenir ses propres extensions comptime en Java, sans les publier. **Recommandé :** un module du projet déclaré comme extension par un autre (`@Extension` avec un nom de module au lieu de coordonnées Maven). Compote le compile en premier grâce à l'ordre multi-module (étape 6), puis le charge comme une extension externe (D6). Pas de script de build exécuté : on reste sur des extensions qui agissent sur la compilation. À faire après l'étape 6.
 Fait le 2026-12-22 (pendant l'absence de l'utilisateur, à revoir) : `@Extension("demo.ext")`, une valeur sans `:` qui est un nom de module, désigne un module du projet. `ModuleGraph` en fait une arête d'ordre de build (et de cycle), jamais de module path : le module d'extension n'atteint pas le module path de l'application. Il est chargé, comme une extension Maven, dans une couche fille de celle de Compote, depuis le module path d'exécution pour lequel il a été compilé (ses classes puis ses dépendances). Erreurs : module absent du projet, module qui ne fournit aucune `CompoteExtension`, cycle (un module qui se déclare lui-même, par exemple).
+
+### D16. DÉCIDÉ : Compote impose JPMS
+
+Décidé par l'utilisateur le 2026-12-22. Un projet Compote est fait de modules nommés et se compile, se lance et se teste toujours sur le module path. Il n'y a pas de mode classpath, pas même en échappatoire : la configuration est `module-info.java`, et les `requires` sont ce que Compote vérifie contre les dépendances résolues.
+
+Conséquences assumées :
+- Une dépendance sans `module-info` devient un module automatique, nommé par `Automatic-Module-Name` ou, à défaut, par le nom du JAR. Un nom tiré du JAR est instable ; le signaler par un avertissement qui le dit, sans le refuser.
+- Deux JAR qui contiennent le même package (split package) ne peuvent pas cohabiter sur le module path. Certaines bibliothèques anciennes sont donc inutilisables telles quelles. Aujourd'hui, c'est javac ou la JVM qui le signale, sans nommer la déclaration `@Dependency` en cause : à vérifier, puis rendre l'erreur aussi précise que celle d'un module fourni deux fois (les deux JAR, le package, les `@Dependency` qui les amènent).
+- Pistes écartées pour l'instant, à rouvrir seulement sur un cas réel : fusionner deux JAR en un module (`--patch-module`), ou un module automatique « fourre-tout ».
+- Le positionnement est clair : Compote s'adresse aux projets prêts pour JPMS ou qui veulent l'être. C'est à écrire dans la documentation utilisateur.
+
+### D17. DÉCIDÉ : les extensions produisent du bytecode, jamais de proxys
+
+Décidé par l'utilisateur le 2026-12-22, dans la suite de D13 et D14e. Un annotation processor qui génère du source Java ne peut qu'ajouter des classes, pas modifier celles du projet. Pour changer le comportement d'une méthode du projet (le corps d'une méthode `@Comptime` remplacé par `ldc`), il faudrait alors passer par des classes générées qui l'enveloppent : sous-classes, délégués ou proxys, et un code utilisateur écrit pour les appeler. Compote réécrit le bytecode en place (`java.lang.classfile`) : le code du projet reste du Java ordinaire, sans indirection au runtime, et le même projet compilé par javac seul calcule au runtime.
+
+Coût, à traiter sans revenir sur la décision :
+- **IDE** : les classes générées (`Beans`, `IndexedClasses`) n'existent qu'après un build ; `build/generated-classes` les donne à l'IDE (plan `.claude/plans/2026-12-22-intellij.md`). Sans source, l'IDE les décompile.
+- **Débogueur** : une méthode `@Comptime` réécrite n'a plus de table de lignes (le `Rewriter` n'en écrit pas). Donner à son `ldc` le numéro de ligne de la déclaration dans le `LineNumberTable`, pour qu'un point d'arrêt et la pile d'appels pointent au bon endroit.
+- **Lisibilité** : le listing lisible du conteneur (D14e) reste à écrire. Piste : un `.java` de lecture seule à côté du bytecode, jamais compilé, que l'IDE peut ouvrir à la place du décompilé. À n'écrire que s'il est produit à partir du même modèle que le bytecode, sinon les deux divergeront.
 
 ## 4. Points qui gêneraient la compilation incrémentale ou l'intégration IDE
 
