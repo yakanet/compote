@@ -126,6 +126,7 @@ with their libraries, and runs Compote commands in a console where each `file:li
 You need a JDK 25 and, for the first build only, Maven.
 
 ```sh
+git clone https://github.com/yakanet/compote.git && cd compote
 mvn -B -q compile                                         # once: bin/compote runs from target/classes
 bin/compote run -C examples/guava-indexed -- primes 12
 bin/compote run -C examples/rest-server                   # then: curl localhost:8080/books
