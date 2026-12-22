@@ -15,10 +15,12 @@ import jakarta.inject.Singleton;
 @Singleton
 public class BookService implements HttpService {
 
+    private final Catalog catalog;
     private final Statistics statistics;
 
     @Inject
-    public BookService(Statistics statistics) {
+    public BookService(Catalog catalog, Statistics statistics) {
+        this.catalog = catalog;
         this.statistics = statistics;
     }
 
@@ -26,7 +28,7 @@ public class BookService implements HttpService {
     public void routing(HttpRules rules) {
         rules.get("/books", (request, response) -> {
                     statistics.served();
-                    sendJson(response, Catalog.json());
+                    sendJson(response, catalog.json());
                 })
                 .get("/books/{id}", this::one);
     }
@@ -34,7 +36,7 @@ public class BookService implements HttpService {
     private void one(ServerRequest request, ServerResponse response) {
         statistics.served();
         var id = request.path().pathParameters().get("id");
-        var book = Catalog.byId().get(id);
+        var book = catalog.byId().get(id);
         if (book == null) {
             response.status(Status.NOT_FOUND_404).send("no book " + id);
             return;

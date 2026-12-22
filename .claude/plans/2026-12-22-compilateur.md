@@ -28,7 +28,7 @@ bean implémente. javac vérifie alors l'appel sans aide, et l'IDE le complète.
 - Coût : choisir une règle de nommage (nom simple en camelCase, qualifié en cas de collision).
 - On garde `get(Class)` pour les recherches dynamiques, comme `Server.services`.
 
-### 2. Valeurs `@Comptime` injectées comme beans (D14d)
+### 2. Valeurs `@Comptime` injectées comme beans (D14d), fait le 2026-12-22
 
 Une méthode `@Comptime static Catalog catalog()` deviendrait un bean singleton : la valeur est
 calculée au build, embarquée par `ldc`, et injectée sans rien relire au démarrage.
@@ -37,7 +37,7 @@ calculée au build, embarquée par `ldc`, et injectée sans rien relire au déma
 - Le conteneur appelle simplement la méthode réécrite.
 - L'exemple `rest-server` s'y prête : `BookService(Catalog catalog)`.
 
-### 3. Méthodes de fabrique (D14b)
+### 3. Méthodes de fabrique (D14b), fait le 2026-12-22
 
 Des méthodes statiques annotées dans une classe de configuration fournissent des beans de types
 qu'on ne contrôle pas, par exemple un `HttpClient` du JDK. C'est le complément naturel de la
@@ -123,8 +123,8 @@ souligne leurs usages. Pistes :
 ## Recommandation
 
 Dans l'ordre :
-- 2 et 3 : la vision « CDI calculé au comptime » prend tout son sens quand des valeurs comptime
-  deviennent des beans ;
+- 2 et 3 (faits le 2026-12-22) : la vision « CDI calculé au comptime » prend tout son sens quand
+  des valeurs comptime deviennent des beans ;
 - puis 9 : retirer Maven ;
 - puis 10 : le confort au quotidien ;
 - 5 et 8 font de bons exemples de ce qu'un compilateur extensible apporte. La piste 12 doit être

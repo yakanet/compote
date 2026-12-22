@@ -26,7 +26,7 @@ import java.util.SortedMap;
  * Writes the container class: for each bean {@code i}, a private static method {@code bean$i}
  * that returns it, and {@code public static <T> T get(Class<T>)} for the types a single
  * unqualified bean is. A dependent bean is created by {@code bean$i} itself, calling its
- * constructor with the beans it needs. A {@code @Singleton} is created by {@code create$i} into
+ * constructor or factory method with the beans it needs. A {@code @Singleton} is created by {@code create$i} into
  * the final field of a nested holder class, so that the JVM's class initialization makes it
  * lazy, single and free of locks once created. A Provider is a lambda over {@code bean$j}: no
  * reflection, no proxy.
@@ -47,19 +47,23 @@ record ContainerWriter(ClassDesc className, int major) {
     /**
      * How the container creates a bean.
      *
-     * @param type      the bean class
      * @param singleton whether a single instance is kept
-     * @param arguments what each parameter of its constructor receives
+     * @param arguments what each parameter of its creator receives
+     * @param creator   its constructor, or the static factory method returning it
      */
-    record BeanCode(ClassDesc type, boolean singleton, List<Argument> arguments) {
+    record BeanCode(boolean singleton, List<Argument> arguments, DirectMethodHandleDesc creator) {
+
+        /** The bean class, or the erased return type of its factory. */
+        ClassDesc type() {
+            return creator.invocationType().returnType();
+        }
     }
 
     /**
-     * @param bean      the index of the bean passed
-     * @param provider  whether a Provider of it is passed instead
-     * @param parameter the erased type of the parameter
+     * @param bean     the index of the bean passed
+     * @param provider whether a Provider of it is passed instead
      */
-    record Argument(int bean, boolean provider, ClassDesc parameter) {
+    record Argument(int bean, boolean provider) {
     }
 
     /** The container, then a holder class per singleton, by binary name. */
@@ -129,25 +133,33 @@ record ContainerWriter(ClassDesc className, int major) {
 
     /** Leaves a new instance of {@code bean} on the stack. */
     private CodeBuilder construct(CodeBuilder code, BeanCode bean, List<BeanCode> beans) {
-        code.new_(bean.type()).dup();
-        for (var argument : bean.arguments()) {
+        var creator = bean.creator();
+        var isConstructor = creator.kind() == DirectMethodHandleDesc.Kind.CONSTRUCTOR;
+        if (isConstructor) {
+            code.new_(bean.type()).dup();
+        }
+        var parameters = creator.invocationType().parameterList();
+        for (int i = 0; i < parameters.size(); i++) {
+            var argument = bean.arguments().get(i);
             var passed = beans.get(argument.bean()).type();
-            var factory = MethodTypeDesc.of(passed);
+            var supplier = MethodTypeDesc.of(passed);
             if (argument.provider()) {
                 var target = MethodHandleDesc.ofMethod(DirectMethodHandleDesc.Kind.STATIC, className,
-                        beanMethod(argument.bean()), factory);
+                        beanMethod(argument.bean()), supplier);
                 code.invokedynamic(DynamicCallSiteDesc.of(METAFACTORY, "get", MethodTypeDesc.of(PROVIDER),
-                        MethodTypeDesc.of(ConstantDescs.CD_Object), target, factory));
+                        MethodTypeDesc.of(ConstantDescs.CD_Object), target, supplier));
             } else {
-                code.invokestatic(className, beanMethod(argument.bean()), factory);
-                if (!passed.equals(argument.parameter())) {
-                    code.checkcast(argument.parameter());
+                code.invokestatic(className, beanMethod(argument.bean()), supplier);
+                if (!passed.equals(parameters.get(i))) {
+                    code.checkcast(parameters.get(i));
                 }
             }
         }
-        var constructor = bean.arguments().stream().map(Argument::parameter).toList();
-        return code.invokespecial(bean.type(), ConstantDescs.INIT_NAME,
-                MethodTypeDesc.of(ConstantDescs.CD_void, constructor));
+        if (isConstructor) {
+            return code.invokespecial(creator.owner(), ConstantDescs.INIT_NAME,
+                    MethodTypeDesc.ofDescriptor(creator.lookupDescriptor()));
+        }
+        return code.invokestatic(creator.owner(), creator.methodName(), creator.invocationType(), creator.isOwnerInterface());
     }
 
     private void writeGet(CodeBuilder code, List<BeanCode> beans, SortedMap<String, Integer> lookups) {

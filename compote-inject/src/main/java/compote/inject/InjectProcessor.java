@@ -6,6 +6,9 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.classfile.ClassFile;
 import java.lang.constant.ClassDesc;
+import java.lang.constant.DirectMethodHandleDesc;
+import java.lang.constant.MethodHandleDesc;
+import java.lang.constant.MethodTypeDesc;
 import java.lang.reflect.ClassFileFormatVersion;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -43,10 +46,13 @@ import javax.tools.Diagnostic;
  * at the element concerned.
  *
  * <p>A bean is a concrete class annotated {@code @Singleton}, or with a constructor annotated
- * {@code @Inject}. Injection goes through that constructor (or the one without parameters of a
- * {@code @Singleton}); each parameter is a bean type, or {@code Provider<T>} for a lazy one,
- * possibly with qualifiers ({@code @Named} or annotations annotated {@code @Qualifier}). A bean
- * matches a parameter when it is assignable to its type and carries exactly its qualifiers.
+ * {@code @Inject}: injection goes through that constructor (or the one without parameters of a
+ * {@code @Singleton}). A public static method annotated {@code @Singleton} is a factory: its
+ * result is a singleton bean of its return type, for types the module does not write, or values
+ * computed at build time with {@code @Comptime}. Each parameter of a constructor or factory is a
+ * bean type, or {@code Provider<T>} for a lazy one, possibly with qualifiers ({@code @Named} or
+ * annotations annotated {@code @Qualifier}). A bean matches a parameter when it is assignable to
+ * its type and carries exactly its qualifiers.
  */
 final class InjectProcessor extends AbstractProcessor {
 
@@ -67,12 +73,30 @@ final class InjectProcessor extends AbstractProcessor {
         this.moduleName = moduleName;
     }
 
-    /** A bean: its class, and the parameters of the constructor injecting it. */
-    private record Bean(TypeElement type, String binaryName, boolean singleton, SortedSet<String> qualifiers,
+    /**
+     * A bean: the constructor or factory method creating it, and what each of its parameters needs.
+     *
+     * @param name       the class's binary name, or {@code Owner.method(parameter types)} for a factory
+     * @param qualifiers the qualifiers on its class or factory method
+     */
+    private record Bean(ExecutableElement creator, String name, boolean singleton, SortedSet<String> qualifiers,
                         List<Point> points) {
+
+        /** Where the bean is declared: the class of its constructor, or its factory method. */
+        Element origin() {
+            return originOf(creator);
+        }
+
+        /** The type the bean is: the class of its constructor, or the return type of its factory. */
+        TypeMirror type() {
+            if (creator.getKind() == ElementKind.CONSTRUCTOR) {
+                return creator.getEnclosingElement().asType();
+            }
+            return creator.getReturnType();
+        }
     }
 
-    /** A constructor parameter: the bean type it needs, its qualifiers, and whether it takes a Provider. */
+    /** A parameter of a constructor or factory: the bean type it needs, its qualifiers, and whether it takes a Provider. */
     private record Point(VariableElement parameter, TypeMirror target, SortedSet<String> qualifiers, boolean provider) {
     }
 
@@ -117,27 +141,41 @@ final class InjectProcessor extends AbstractProcessor {
         return false;
     }
 
-    /** Classes annotated {@code @Singleton} or with an {@code @Inject} constructor, by binary name. */
-    private List<TypeElement> candidates(RoundEnvironment round, TypeElement inject, TypeElement singleton) {
-        var types = new TreeMap<String, TypeElement>();
+    /**
+     * Classes annotated {@code @Singleton} or with an {@code @Inject} constructor, and methods
+     * annotated {@code @Singleton}, by name.
+     */
+    private List<Element> candidates(RoundEnvironment round, TypeElement inject, TypeElement singleton) {
+        var candidates = new TreeMap<String, Element>();
         for (var element : round.getElementsAnnotatedWith(singleton)) {
             if (element instanceof TypeElement type) {
-                types.put(binaryName(type), type);
+                candidates.put(binaryName(type), type);
+            } else if (element instanceof ExecutableElement method && method.getKind() == ElementKind.METHOD) {
+                candidates.put(factoryName(method), method);
+            } else {
+                error(element, "@Singleton marks a bean class or a static factory method");
             }
         }
         for (var element : round.getElementsAnnotatedWith(inject)) {
             if (element.getKind() == ElementKind.CONSTRUCTOR) {
                 var type = (TypeElement) element.getEnclosingElement();
-                types.put(binaryName(type), type);
+                candidates.put(binaryName(type), type);
             } else {
                 error(element, "only constructors are injected: take this value as a constructor parameter");
             }
         }
-        return List.copyOf(types.values());
+        return List.copyOf(candidates.values());
     }
 
-    private Optional<Bean> bean(TypeElement type) {
-        var valid = true;
+    private Optional<Bean> bean(Element candidate) {
+        if (candidate instanceof TypeElement type) {
+            return classBean(type);
+        }
+        return factoryBean((ExecutableElement) candidate);
+    }
+
+    private Optional<Bean> classBean(TypeElement type) {
+        var valid = checkScopes(type, "a bean is @Singleton, or a new instance for each injection");
         if (type.getKind() != ElementKind.CLASS && type.getKind() != ElementKind.RECORD
                 || type.getModifiers().contains(Modifier.ABSTRACT)) {
             valid = error(type, "a bean must be a concrete class");
@@ -148,21 +186,35 @@ final class InjectProcessor extends AbstractProcessor {
         if (!isAccessible(type)) {
             valid = error(type, "a bean class must be public, and a nested one a static member of a public class");
         }
-        var singleton = false;
-        for (var scope : annotationsAnnotatedWith(type, SCOPE)) {
-            if (isNamed(scope.getAnnotationType(), SINGLETON)) {
-                singleton = true;
-            } else {
-                valid = error(type, "unsupported scope " + scope + ": a bean is @Singleton, or a new instance for each"
-                        + " injection");
-            }
-        }
         var constructor = constructor(type);
         if (constructor.isEmpty()) {
             return Optional.empty();
         }
+        return bean(constructor.get(), binaryName(type), hasAnnotation(type, SINGLETON), valid);
+    }
+
+    /** A public static method annotated {@code @Singleton}, in a public class. */
+    private Optional<Bean> factoryBean(ExecutableElement method) {
+        var valid = checkScopes(method, "a factory method makes a @Singleton");
+        if (!method.getModifiers().contains(Modifier.STATIC)) {
+            valid = error(method, "a factory method must be static");
+        }
+        if (!method.getModifiers().contains(Modifier.PUBLIC) || !isAccessible((TypeElement) method.getEnclosingElement())) {
+            valid = error(method, "a factory method must be public, in a public class (a nested one static)");
+        }
+        if (!method.getTypeParameters().isEmpty()) {
+            valid = error(method, "a factory method cannot have type parameters");
+        }
+        if (method.getReturnType().getKind() != TypeKind.DECLARED) {
+            valid = error(method, "a factory method returns a class or interface type, not " + method.getReturnType());
+        }
+        return bean(method, factoryName(method), true, valid);
+    }
+
+    /** The bean {@code creator} makes, once its parameters are checked; empty if anything was reported. */
+    private Optional<Bean> bean(ExecutableElement creator, String name, boolean singleton, boolean valid) {
         var points = new ArrayList<Point>();
-        for (var parameter : constructor.get().getParameters()) {
+        for (var parameter : creator.getParameters()) {
             var point = point(parameter);
             point.ifPresent(points::add);
             valid &= point.isPresent();
@@ -170,7 +222,33 @@ final class InjectProcessor extends AbstractProcessor {
         if (!valid) {
             return Optional.empty();
         }
-        return Optional.of(new Bean(type, binaryName(type), singleton, qualifiers(type), List.copyOf(points)));
+        return Optional.of(new Bean(creator, name, singleton, qualifiers(originOf(creator)), List.copyOf(points)));
+    }
+
+    /** Reports every scope on {@code element} other than {@code @Singleton}; returns whether there was none. */
+    private boolean checkScopes(Element element, String rule) {
+        var valid = true;
+        for (var scope : annotationsAnnotatedWith(element, SCOPE)) {
+            if (!isNamed(scope.getAnnotationType(), SINGLETON)) {
+                valid = error(element, "unsupported scope " + scope + ": " + rule);
+            }
+        }
+        return valid;
+    }
+
+    private static Element originOf(ExecutableElement creator) {
+        if (creator.getKind() == ElementKind.CONSTRUCTOR) {
+            return creator.getEnclosingElement();
+        }
+        return creator;
+    }
+
+    /** {@code Owner.method(parameter types)}: overloads are distinct factories. */
+    private String factoryName(ExecutableElement method) {
+        var parameters = method.getParameters().stream()
+                .map(parameter -> processingEnv.getTypeUtils().erasure(parameter.asType()).toString())
+                .collect(Collectors.joining(", "));
+        return binaryName((TypeElement) method.getEnclosingElement()) + "." + method.getSimpleName() + "(" + parameters + ")";
     }
 
     /** The {@code @Inject} constructor, otherwise the one without parameters. */
@@ -225,22 +303,38 @@ final class InjectProcessor extends AbstractProcessor {
             for (var point : bean.points()) {
                 var matches = matches(beans, point);
                 if (matches.size() == 1) {
-                    arguments.add(new Argument(matches.getFirst(), point.provider(), classDesc(point.parameter().asType())));
+                    arguments.add(new Argument(matches.getFirst(), point.provider()));
                 } else if (matches.isEmpty()) {
                     valid = error(point.parameter(), "no bean of type " + point.target() + qualified(point)
-                            + "; a bean is a class annotated @Singleton or with an @Inject constructor");
+                            + "; a bean is a class annotated @Singleton or with an @Inject constructor, or what a static"
+                            + " @Singleton method returns");
                 } else {
-                    var names = matches.stream().map(i -> beans.get(i).binaryName()).collect(Collectors.joining(", "));
+                    var names = matches.stream().map(i -> beans.get(i).name()).collect(Collectors.joining(", "));
                     valid = error(point.parameter(), "several beans of type " + point.target() + qualified(point) + ": "
                             + names + "; tell them apart with a qualifier such as @Named");
                 }
             }
-            code.add(new BeanCode(ClassDesc.of(bean.binaryName()), bean.singleton(), List.copyOf(arguments)));
+            code.add(new BeanCode(bean.singleton(), List.copyOf(arguments), creator(bean.creator())));
         }
         if (!valid) {
             return Optional.empty();
         }
         return Optional.of(List.copyOf(code));
+    }
+
+    /** The constructor or static method creating a bean, as the container calls it. */
+    private DirectMethodHandleDesc creator(ExecutableElement creator) {
+        var owner = classDesc(creator.getEnclosingElement().asType());
+        var parameters = creator.getParameters().stream().map(parameter -> classDesc(parameter.asType())).toList();
+        if (creator.getKind() == ElementKind.CONSTRUCTOR) {
+            return MethodHandleDesc.ofConstructor(owner, parameters.toArray(ClassDesc[]::new));
+        }
+        var kind = DirectMethodHandleDesc.Kind.STATIC;
+        if (creator.getEnclosingElement().getKind().isInterface()) {
+            kind = DirectMethodHandleDesc.Kind.INTERFACE_STATIC;
+        }
+        return MethodHandleDesc.ofMethod(kind, owner, creator.getSimpleName().toString(),
+                MethodTypeDesc.of(classDesc(creator.getReturnType()), parameters));
     }
 
     /** The indexes of the beans assignable to {@code point}'s type, with exactly its qualifiers. */
@@ -250,7 +344,7 @@ final class InjectProcessor extends AbstractProcessor {
         for (int i = 0; i < beans.size(); i++) {
             var candidate = beans.get(i);
             if (candidate.qualifiers().equals(point.qualifiers())
-                    && types.isAssignable(candidate.type().asType(), point.target())) {
+                    && types.isAssignable(candidate.type(), point.target())) {
                 matches.add(i);
             }
         }
@@ -284,9 +378,9 @@ final class InjectProcessor extends AbstractProcessor {
         }
         if (path.contains(bean)) {
             var cycle = path.subList(path.indexOf(bean), path.size()).stream()
-                    .map(i -> beans.get(i).binaryName())
+                    .map(i -> beans.get(i).name())
                     .collect(Collectors.joining(" -> "));
-            error(beans.get(bean).type(), "dependency cycle: " + cycle + " -> " + beans.get(bean).binaryName()
+            error(beans.get(bean).origin(), "dependency cycle: " + cycle + " -> " + beans.get(bean).name()
                     + "; inject a Provider on one side to break it");
             return true;
         }
@@ -304,7 +398,7 @@ final class InjectProcessor extends AbstractProcessor {
 
     private void write(List<Bean> beans, List<BeanCode> code) {
         var className = moduleName + "." + CONTAINER_CLASS;
-        var written = new Container(className, beans.stream().map(Bean::binaryName).toList(), beansByType(beans));
+        var written = new Container(className, beans.stream().map(Bean::name).toList(), beansByType(beans));
         var major = ClassFileFormatVersion.valueOf(processingEnv.getSourceVersion().runtimeVersion()).major();
         var classes = new ContainerWriter(ClassDesc.of(className), major).write(code, written.lookups());
         for (var generated : classes.entrySet()) {
@@ -315,7 +409,7 @@ final class InjectProcessor extends AbstractProcessor {
                 return;
             }
         }
-        var origins = beans.stream().map(Bean::type).toArray(Element[]::new);
+        var origins = beans.stream().map(Bean::origin).toArray(Element[]::new);
         for (var generated : classes.entrySet()) {
             try (var out = processingEnv.getFiler().createClassFile(moduleName + "/" + generated.getKey(), origins)
                     .openOutputStream()) {
@@ -339,7 +433,7 @@ final class InjectProcessor extends AbstractProcessor {
                 continue;
             }
             var types = new TreeSet<String>();
-            collectTypes(beans.get(i).type().asType(), types, new HashSet<>());
+            collectTypes(beans.get(i).type(), types, new HashSet<>());
             for (var type : types) {
                 byType.computeIfAbsent(type, unused -> new ArrayList<>()).add(i);
             }

@@ -179,6 +179,88 @@ class InjectExtensionTest {
     }
 
     @Test
+    void injectsWhatFactoryMethodsReturnIncludingValuesComputedAtBuildTime() {
+        project.file("src/main/java/demo/Settings.java", """
+                        package demo;
+
+                        import compote.api.Comptime;
+                        import jakarta.inject.Singleton;
+                        import java.time.Clock;
+                        import java.time.Instant;
+                        import java.time.ZoneOffset;
+                        import java.util.List;
+
+                        public final class Settings {
+                            @Singleton
+                            public static Clock clock() {
+                                return Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
+                            }
+
+                            @Comptime
+                            @Singleton
+                            public static List<String> words() {
+                                return List.of("computed", "at", "build", "time");
+                            }
+                        }
+                        """)
+                .file("src/main/java/demo/Report.java", """
+                        package demo;
+
+                        import jakarta.inject.Inject;
+                        import java.time.Clock;
+                        import java.util.List;
+
+                        public class Report {
+                            private final String text;
+
+                            @Inject
+                            public Report(Clock clock, List<String> words) {
+                                this.text = String.join(" ", words) + ", " + clock.instant();
+                            }
+
+                            public String text() {
+                                return text;
+                            }
+                        }
+                        """)
+                .file("src/main/java/demo/Main.java", """
+                        package demo;
+
+                        public class Main {
+                            public static void main(String[] args) {
+                                System.out.println(demo.app.Beans.get(Report.class).text());
+                                System.out.println(demo.app.Beans.get(java.util.List.class) == Settings.words());
+                            }
+                        }
+                        """);
+
+        var result = build().compile();
+
+        assertEquals(List.of(), result.problems());
+        assertEquals("computed at build time, 1970-01-01T00:00:00Z\ntrue",
+                TestJava.run(result.runtimeModulePath(), "demo.app/demo.Main"));
+    }
+
+    @Test
+    void rejectsFactoryMethodsThatAreNotStatic() {
+        project.file("src/main/java/demo/Settings.java", """
+                package demo;
+
+                public class Settings {
+                    @jakarta.inject.Singleton
+                    public Runnable task() {
+                        return () -> { };
+                    }
+                }
+                """);
+
+        var problem = firstProblem();
+
+        assertEquals(5, problem.location().line(), problem.toString());
+        assertEquals("a factory method must be static", problem.message());
+    }
+
+    @Test
     void reportsMissingBeanAtItsParameter() {
         project.file("src/main/java/demo/Service.java", """
                 package demo;

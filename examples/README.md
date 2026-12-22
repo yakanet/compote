@@ -48,15 +48,16 @@ A REST server on Helidon SE 4 (`io.helidon.webserver`, virtual threads, JPMS mod
   bytecode: `Server` gets each service with `Beans.get(type)`, which calls the constructors
   directly. No reflection, no proxy, no scanning at startup (`javap -c -p -cp build/classes
   demo.rest.Beans`).
-- The catalog is read from `src/main/resources/demo/rest/books.csv` and parsed by a `@Comptime`
-  method while the module is built: resources are copied before javac, so the computation can read
-  them. Two more `@Comptime` methods derive from it the JSON of the catalog and a `Map` of the books
-  by id. At runtime the server neither reads the file, nor parses CSV, nor builds the catalog's
-  JSON: each method loads a value built once.
+- The catalog is read from `src/main/resources/demo/rest/books.csv` and parsed while the module
+  is built, by `Catalog.load()`, a `@Comptime` method: resources are copied before javac, so the
+  computation can read them. The result, a record holding a `Map` of the books by id and the JSON
+  of the whole catalog, is embedded in the class file (`load()` becomes a single `ldc`). `load()`
+  is also `@Singleton`, a factory method: the container injects that value into `BookService`.
+  At runtime the server neither reads the file, nor parses CSV, nor builds the catalog's JSON.
 
 ```sh
 bin/compote run -C examples/rest-server -- 8080
-curl localhost:8080/health          # ok
+curl localhost:8080/health          # ok, and the number of book requests served
 curl localhost:8080/books           # the catalog, as JSON
 curl localhost:8080/books/2         # one book; an unknown id gives 404
 ```
