@@ -11,6 +11,7 @@ import java.lang.classfile.CodeModel;
 import java.lang.classfile.FieldModel;
 import java.lang.classfile.MethodModel;
 import java.lang.classfile.MethodTransform;
+import java.lang.classfile.Opcode;
 import java.lang.classfile.TypeKind;
 import java.lang.classfile.attribute.RuntimeInvisibleAnnotationsAttribute;
 import java.lang.constant.ClassDesc;
@@ -23,13 +24,13 @@ import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Array;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collection;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 import java.util.stream.Collectors;
 
 /**
@@ -37,6 +38,10 @@ import java.util.stream.Collectors;
  * removed, and every value built from parts (array, collection, record) gets a private bootstrap
  * method building it once, loaded through a dynamic constant so that each call returns the same
  * instance.
+ *
+ * <p>A method holds at most 64 KiB of code, so the size of the code building each part is bounded
+ * from above: a large part is built by a private method of its own, and a large array is filled
+ * by several.
  */
 final class Rewriter {
 
@@ -51,12 +56,46 @@ final class Rewriter {
     private static final ClassDesc BYTE_BUFFER = ClassDesc.of("java.nio.ByteBuffer");
     private static final ClassDesc CHAR_SEQUENCE = ClassDesc.of("java.lang.CharSequence");
 
-    /** A value built from parts and the bootstrap method that builds it. */
-    private record Bootstrap(String name, Object value) {
+    /** Bytes of code of an instruction with an operand, at most: {@code ldc_w}, {@code invokestatic}, {@code new}. */
+    private static final int INSTRUCTION = Opcode.LDC_W.sizeIfFixed();
+    /** Bytes of code storing into an array on the stack, besides the value: {@code dup}, the index, the store. */
+    private static final int STORE = Opcode.DUP.sizeIfFixed() + Opcode.SIPUSH.sizeIfFixed() + Opcode.AASTORE.sizeIfFixed();
+    /** Bytes of code decoding a primitive array, besides its chunks: the 13 instructions of {@link #decodeArray}. */
+    private static final int DECODE = 13 * INSTRUCTION;
+    /**
+     * Bytes of code a part may take where it is used; a larger part is built by a method of its
+     * own. A record has at most 255 components, so its code stays far below 64 KiB.
+     */
+    private static final int PART_LIMIT = 128;
+    /** Bytes of code filling an array in one method; beyond, the stores go to methods of their own. */
+    private static final int FILL_LIMIT = 32_768;
+    /** Entries of a constant pool, at most: its indexes are unsigned 16-bit numbers, from 1. */
+    private static final int MAX_CONSTANTS = 65_535;
+
+    /** A private static method added to the class: a bootstrap, or code building a part of a value. */
+    private record Helper(String name, MethodTypeDesc type, Consumer<CodeBuilder> body) {
+    }
+
+    /** One store into an array: its index, the code pushing the value, and the size of the whole. */
+    private record Store(int index, Consumer<CodeBuilder> value, int size) {
+
+        /** Stores into the array that {@code array} pushes. */
+        void emit(CodeBuilder code, Consumer<CodeBuilder> array, TypeKind kind) {
+            array.accept(code);
+            code.loadConstant(index);
+            value.accept(code);
+            code.arrayStore(kind);
+        }
+    }
+
+    /** A value pushed where {@code type} is declared: a record component, an element, a key. */
+    private record Part(Class<?> type, Object value) {
     }
 
     private final ClassDesc host;
-    private final List<Bootstrap> bootstraps = new ArrayList<>();
+    private final List<Helper> helpers = new ArrayList<>();
+    private final Map<Object, Integer> sizes = new IdentityHashMap<>();
+    private final Map<Record, List<Part>> recordParts = new IdentityHashMap<>();
 
     private Rewriter(ClassDesc host) {
         this.host = host;
@@ -68,12 +107,27 @@ final class Rewriter {
         var rewriter = new Rewriter(model.thisClass().asSymbol());
         ClassTransform transform = (builder, element) -> rewriter.rewrite(builder, element, bySignature);
         return ClassFile.of().transformClass(model, transform.andThen(ClassTransform.endHandler(builder -> {
-            for (var bootstrap : rewriter.bootstraps) {
-                builder.withMethodBody(bootstrap.name(), BOOTSTRAP_TYPE,
-                        ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC,
-                        code -> rewriter.build(code, bootstrap.value()).areturn());
+            // A helper's body may add helpers: the list grows while it is written.
+            for (var index = 0; index < rewriter.helpers.size(); index++) {
+                var helper = rewriter.helpers.get(index);
+                builder.withMethodBody(helper.name(), helper.type(),
+                        ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC, code -> {
+                            helper.body().accept(code);
+                            requireConstantsFit(builder.constantPool().size());
+                        });
             }
         })));
+    }
+
+    /**
+     * Fails before the method is written: past 65535 constants, the ClassFile API writes truncated
+     * indexes and only fails later, with a dump of the code as message.
+     */
+    private static void requireConstantsFit(int constants) {
+        if (constants > MAX_CONSTANTS) {
+            throw new IllegalArgumentException("a class file holds at most " + MAX_CONSTANTS
+                    + " constants, these values need more");
+        }
     }
 
     private void rewrite(ClassBuilder builder, ClassElement element, Map<String, Swap> bySignature) {
@@ -148,10 +202,20 @@ final class Rewriter {
             loadScalar(code, value);
             return;
         }
-        var name = "comptime$" + bootstraps.size();
-        bootstraps.add(new Bootstrap(name, value));
+        var name = methodBuilding(BOOTSTRAP_TYPE, value);
         var bootstrap = MethodHandleDesc.ofMethod(DirectMethodHandleDesc.Kind.STATIC, host, name, BOOTSTRAP_TYPE);
         code.ldc(DynamicConstantDesc.ofNamed(bootstrap, ConstantDescs.DEFAULT_NAME, constantType(value)));
+    }
+
+    private String helper(MethodTypeDesc type, Consumer<CodeBuilder> body) {
+        var name = "comptime$" + helpers.size();
+        helpers.add(new Helper(name, type, body));
+        return name;
+    }
+
+    /** A method returning {@code value}, built once by each call. */
+    private String methodBuilding(MethodTypeDesc type, Object value) {
+        return helper(type, code -> build(code, value).areturn());
     }
 
     private static boolean isScalar(Object value) {
@@ -190,80 +254,188 @@ final class Rewriter {
             case Object scalar when isScalar(scalar) -> loadScalar(code, scalar);
             case Record record -> {
                 var type = describe(record.getClass());
-                var components = record.getClass().getRecordComponents();
-                var values = SupportedValues.components(record);
+                var parts = parts(record);
                 code.new_(type).dup();
-                for (var index = 0; index < components.length; index++) {
-                    buildElement(code, components[index].getType(), values.get(index));
-                }
-                var parameters = Arrays.stream(components).map(component -> describe(component.getType())).toList();
+                parts.forEach(part -> part(code, part));
+                var parameters = parts.stream().map(part -> describe(part.type())).toList();
                 code.invokespecial(type, ConstantDescs.INIT_NAME, MethodTypeDesc.of(ConstantDescs.CD_void, parameters));
             }
-            case List<?> list -> buildObjects(code, list).invokestatic(LIST, "of", MethodTypeDesc.of(LIST, OBJECTS), true);
-            case Set<?> set -> buildObjects(code, SupportedValues.canonicalOrder(set))
+            case List<?> list -> fill(code.loadConstant(list.size()).anewarray(ConstantDescs.CD_Object), OBJECTS, stores(list))
+                    .invokestatic(LIST, "of", MethodTypeDesc.of(LIST, OBJECTS), true);
+            case Set<?> set -> fill(code.loadConstant(set.size()).anewarray(ConstantDescs.CD_Object), OBJECTS, stores(set))
                     .invokestatic(SET, "of", MethodTypeDesc.of(SET, OBJECTS), true);
-            case Map<?, ?> map -> buildEntries(code, map)
+            case Map<?, ?> map -> fill(code.loadConstant(map.size()).anewarray(ENTRY), ENTRY.arrayType(), stores(map))
                     .invokestatic(MAP, "ofEntries", MethodTypeDesc.of(MAP, ENTRY.arrayType()), true);
+            case Object array when isDecoded(array) -> decodeArray(code, array);
             default -> buildArray(code, value);
         }
         return code;
     }
 
-    private CodeBuilder buildObjects(CodeBuilder code, Collection<?> elements) {
-        code.loadConstant(elements.size()).anewarray(ConstantDescs.CD_Object);
-        var index = 0;
-        for (var element : elements) {
-            code.dup().loadConstant(index++);
-            build(code, element).aastore();
-        }
-        return code;
+    /** The components of {@code record}, read once by reflection. */
+    private List<Part> parts(Record record) {
+        return recordParts.computeIfAbsent(record, key -> {
+            var components = record.getClass().getRecordComponents();
+            var values = SupportedValues.components(record);
+            return IntStream.range(0, components.length)
+                    .mapToObj(index -> new Part(components[index].getType(), values.get(index)))
+                    .toList();
+        });
     }
 
-    private CodeBuilder buildEntries(CodeBuilder code, Map<?, ?> map) {
-        var keys = SupportedValues.canonicalOrder(map.keySet());
-        code.loadConstant(keys.size()).anewarray(ENTRY);
-        for (var index = 0; index < keys.size(); index++) {
-            code.dup().loadConstant(index);
-            build(code, keys.get(index));
-            build(code, map.get(keys.get(index)));
-            code.invokestatic(MAP, "entry", MethodTypeDesc.of(ENTRY, ConstantDescs.CD_Object, ConstantDescs.CD_Object), true)
-                    .aastore();
-        }
-        return code;
-    }
-
-    /** Builds a part declared of {@code type}: a primitive is a constant, without a box. */
-    private void buildElement(CodeBuilder code, Class<?> type, Object value) {
-        if (type.isPrimitive()) {
-            code.loadConstant(primitive(value));
+    /** {@code new T[length]}, then its elements that are not {@code null} or {@code false}. */
+    private CodeBuilder buildArray(CodeBuilder code, Object array) {
+        var component = array.getClass().getComponentType();
+        code.loadConstant(Array.getLength(array));
+        if (component.isPrimitive()) {
+            code.newarray(TypeKind.from(describe(component)));
         } else {
-            build(code, value);
+            code.anewarray(describe(component));
         }
+        return fill(code, describe(array.getClass()), stores(array));
+    }
+
+    /** A primitive array other than {@code boolean[]}, decoded from string constants. */
+    private static boolean isDecoded(Object value) {
+        var component = value.getClass().getComponentType();
+        return component != null && component.isPrimitive() && component != boolean.class;
+    }
+
+    /** The stores filling the array a collection, a map or an array that is not decoded is built from. */
+    private List<Store> stores(Object value) {
+        return switch (value) {
+            case List<?> list -> elementStores(list);
+            case Set<?> set -> elementStores(SupportedValues.canonicalOrder(set));
+            case Map<?, ?> map -> entryStores(map);
+            default -> arrayStores(value);
+        };
+    }
+
+    private List<Store> elementStores(List<?> elements) {
+        var stores = new ArrayList<Store>();
+        for (var element : elements) {
+            stores.add(store(stores.size(), new Part(Object.class, element)));
+        }
+        return stores;
+    }
+
+    private List<Store> entryStores(Map<?, ?> map) {
+        var stores = new ArrayList<Store>();
+        for (var key : SupportedValues.canonicalOrder(map.keySet())) {
+            var keyPart = new Part(Object.class, key);
+            var valuePart = new Part(Object.class, map.get(key));
+            stores.add(new Store(stores.size(), code -> {
+                part(code, keyPart);
+                part(code, valuePart);
+                code.invokestatic(MAP, "entry", MethodTypeDesc.of(ENTRY, ConstantDescs.CD_Object, ConstantDescs.CD_Object), true);
+            }, STORE + partSize(keyPart) + partSize(valuePart) + INSTRUCTION));
+        }
+        return stores;
+    }
+
+    /** Only the elements that are not {@code null} or {@code false}: a new array holds those already. */
+    private List<Store> arrayStores(Object array) {
+        var component = array.getClass().getComponentType();
+        var stores = new ArrayList<Store>();
+        for (var index = 0; index < Array.getLength(array); index++) {
+            var element = Array.get(array, index);
+            if (element != null && !Boolean.FALSE.equals(element)) {
+                stores.add(store(index, new Part(component, element)));
+            }
+        }
+        return stores;
+    }
+
+    private Store store(int index, Part part) {
+        return new Store(index, code -> part(code, part), STORE + partSize(part));
     }
 
     /**
-     * Builds an array. A primitive array other than {@code boolean[]} is decoded from string
-     * constants, so that its size is not bound by the 64 KiB of code a method may hold.
+     * Fills the array on the stack, leaving it there: in place when the stores fit, otherwise
+     * through methods taking the array, each holding as many stores as fit.
      */
-    private CodeBuilder buildArray(CodeBuilder code, Object array) {
-        var component = array.getClass().getComponentType();
-        var length = Array.getLength(array);
-        if (component.isPrimitive() && component != boolean.class) {
-            return decodeArray(code, array, component, length);
+    private CodeBuilder fill(CodeBuilder code, ClassDesc arrayType, List<Store> stores) {
+        var kind = TypeKind.from(arrayType.componentType());
+        var groups = groups(stores);
+        if (groups.size() <= 1) {
+            stores.forEach(store -> store.emit(code, CodeBuilder::dup, kind));
+            return code;
         }
-        var kind = TypeKind.from(describe(component));
-        code.loadConstant(length);
-        if (kind == TypeKind.REFERENCE) {
-            code.anewarray(describe(component));
-        } else {
-            code.newarray(kind);
-        }
-        for (var index = 0; index < length; index++) {
-            code.dup().loadConstant(index);
-            buildElement(code, component, Array.get(array, index));
-            code.arrayStore(kind);
+        var type = MethodTypeDesc.of(ConstantDescs.CD_void, arrayType);
+        for (var group : groups) {
+            var name = helper(type, filler -> {
+                group.forEach(store -> store.emit(filler, arrayCode -> arrayCode.aload(0), kind));
+                filler.return_();
+            });
+            code.dup().invokestatic(host, name, type);
         }
         return code;
+    }
+
+    /** {@code stores} in order, cut into groups whose code fits {@link #FILL_LIMIT}. */
+    private static List<List<Store>> groups(List<Store> stores) {
+        var groups = new ArrayList<List<Store>>();
+        var group = new ArrayList<Store>();
+        var size = 0;
+        for (var store : stores) {
+            if (!group.isEmpty() && size + store.size() > FILL_LIMIT) {
+                groups.add(group);
+                group = new ArrayList<>();
+                size = 0;
+            }
+            group.add(store);
+            size += store.size();
+        }
+        if (!group.isEmpty()) {
+            groups.add(group);
+        }
+        return groups;
+    }
+
+    /** Pushes a part: a primitive as a constant, a small part built in place, a large one by a method of its own. */
+    private void part(CodeBuilder code, Part part) {
+        if (part.type().isPrimitive()) {
+            code.loadConstant(primitive(part.value()));
+        } else if (size(part.value()) <= PART_LIMIT) {
+            build(code, part.value());
+        } else {
+            var returned = MethodTypeDesc.of(describe(part.type()));
+            code.invokestatic(host, methodBuilding(returned, part.value()), returned);
+        }
+    }
+
+    /** The code {@link #part} emits, at most. */
+    private int partSize(Part part) {
+        if (part.type().isPrimitive()) {
+            return INSTRUCTION;
+        }
+        var size = size(part.value());
+        if (size > PART_LIMIT) {
+            return INSTRUCTION;
+        }
+        return size;
+    }
+
+    /**
+     * The code {@link #build} emits for {@code value}, at most. Filling through methods takes less
+     * code than filling in place, which this counts.
+     */
+    private int size(Object value) {
+        if (isScalar(value)) {
+            return 2 * INSTRUCTION;
+        }
+        var known = sizes.get(value);
+        if (known != null) {
+            return known;
+        }
+        var size = 3 * INSTRUCTION + switch (value) {
+            case Record record -> parts(record).stream().mapToInt(this::partSize).sum();
+            case Object array when isDecoded(array) ->
+                    DECODE + PrimitiveArrays.maxChunks(Array.getLength(array)) * (STORE + INSTRUCTION);
+            default -> stores(value).stream().mapToInt(Store::size).sum();
+        };
+        sizes.put(value, size);
+        return size;
     }
 
     /**
@@ -271,16 +443,18 @@ final class Rewriter {
      * constants of one char per byte, joined:
      * {@code ByteBuffer.wrap(String.join("", chunks).getBytes(ISO_8859_1)).asTBuffer().get(result)}.
      */
-    private CodeBuilder decodeArray(CodeBuilder code, Object array, Class<?> component, int length) {
+    private CodeBuilder decodeArray(CodeBuilder code, Object array) {
+        var component = array.getClass().getComponentType();
         var chunks = PrimitiveArrays.latin1Chunks(PrimitiveArrays.bytes(array));
         if (chunks.size() == 1) {
             code.ldc(chunks.getFirst());
         } else {
-            code.ldc("").loadConstant(chunks.size()).anewarray(CHAR_SEQUENCE);
-            for (var index = 0; index < chunks.size(); index++) {
-                code.dup().loadConstant(index).ldc(chunks.get(index)).aastore();
+            var stores = new ArrayList<Store>();
+            for (var chunk : chunks) {
+                stores.add(new Store(stores.size(), chunkCode -> chunkCode.ldc(chunk), STORE + INSTRUCTION));
             }
-            code.invokestatic(ConstantDescs.CD_String, "join",
+            fill(code.ldc("").loadConstant(chunks.size()).anewarray(CHAR_SEQUENCE), CHAR_SEQUENCE.arrayType(), stores)
+                    .invokestatic(ConstantDescs.CD_String, "join",
                     MethodTypeDesc.of(ConstantDescs.CD_String, CHAR_SEQUENCE, CHAR_SEQUENCE.arrayType()));
         }
         var charset = ClassDesc.of("java.nio.charset.Charset");
@@ -294,7 +468,7 @@ final class Rewriter {
         var arrayType = describe(array.getClass());
         code.invokestatic(BYTE_BUFFER, "wrap", MethodTypeDesc.of(BYTE_BUFFER, BYTES))
                 .invokevirtual(BYTE_BUFFER, "as" + bufferName, MethodTypeDesc.of(bufferType))
-                .loadConstant(length)
+                .loadConstant(Array.getLength(array))
                 .newarray(TypeKind.from(describe(component)))
                 .dup_x1()
                 .invokevirtual(bufferType, "get", MethodTypeDesc.of(bufferType, arrayType))

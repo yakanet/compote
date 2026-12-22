@@ -176,6 +176,42 @@ class ComptimeTest {
                     @Comptime
                     static final Supplier<double[]> RATIOS = () -> new double[] {0.5, -1.25};
 
+                    @Comptime
+                    static String[] words() {
+                        var words = new String[30_000];
+                        for (var i = 0; i < words.length; i++) {
+                            words[i] = "w" + (i % 1_000);
+                        }
+                        return words;
+                    }
+
+                    @Comptime
+                    static boolean[] flags() {
+                        var flags = new boolean[200_000];
+                        for (var i = 0; i < flags.length; i += 3) {
+                            flags[i] = true;
+                        }
+                        return flags;
+                    }
+
+                    @Comptime
+                    static List<Point> points() {
+                        var points = new ArrayList<Point>();
+                        for (var i = 0; i < 20_000; i++) {
+                            points.add(new Point(i, -i, "p" + (i % 100)));
+                        }
+                        return points;
+                    }
+
+                    @Comptime
+                    static Map<Integer, List<String>> groups() {
+                        var groups = new HashMap<Integer, List<String>>();
+                        for (var i = 0; i < 5_000; i++) {
+                            groups.put(i, List.of("g" + (i % 10), "h"));
+                        }
+                        return groups;
+                    }
+
                     public static void main(String[] args) {
                         System.out.println(names() + " " + (names() == names()) + " " + immutable(names()));
                         System.out.println(new TreeSet<>(kinds()) + " " + new TreeMap<>(sizes()));
@@ -183,6 +219,19 @@ class ComptimeTest {
                                 + " " + (shape() == shape()));
                         System.out.println(big().length + " " + big()[99_999] + " " + (big() == big()) + " "
                                 + Arrays.toString(RATIOS.get()));
+                        System.out.println(words().length + " " + words()[29_999] + " " + countTrue(flags()) + " "
+                                + flags()[199_998] + " " + points().size() + " " + points().get(19_999) + " "
+                                + groups().size() + " " + groups().get(4_321) + " " + (points() == points()));
+                    }
+
+                    private static int countTrue(boolean[] flags) {
+                        var count = 0;
+                        for (var flag : flags) {
+                            if (flag) {
+                                count++;
+                            }
+                        }
+                        return count;
                     }
 
                     private static boolean immutable(List<String> list) {
@@ -203,7 +252,8 @@ class ComptimeTest {
                 [b, a] true true
                 [A, C] {one=1, two=2}
                 tri [Point[x=0, y=0, label=o], Point[x=1, y=2, label=null]] [3, 4] true
-                100000 699993 true [0.5, -1.25]""", TestJava.run(result.runtimeModulePath(), "demo.app/demo.Data"));
+                100000 699993 true [0.5, -1.25]
+                30000 w999 66667 true 20000 Point[x=19999, y=-19999, label=p99] 5000 [g1, h] true""", TestJava.run(result.runtimeModulePath(), "demo.app/demo.Data"));
     }
 
     @Test
@@ -235,8 +285,10 @@ class ComptimeTest {
 
                             @Comptime
                             static String[] huge() {
-                                var words = new String[30_000];
-                                java.util.Arrays.fill(words, "word");
+                                var words = new String[70_000];
+                                for (var i = 0; i < words.length; i++) {
+                                    words[i] = "w" + i;
+                                }
                                 return words;
                             }
                         }
@@ -248,8 +300,8 @@ class ComptimeTest {
         assertEquals(List.of(8L, 13L), problems.stream().map(problem -> problem.location().line()).toList());
         assertEquals("cannot embed a value of demo.hidden.Other$Secret, which demo.Holder cannot access",
                 problems.get(0).message());
-        assertTrue(problems.get(1).message().startsWith("cannot embed @Comptime values in demo.Holder: "),
-                problems.get(1).message());
+        assertEquals("cannot embed @Comptime values in demo.Holder: a class file holds at most 65535 constants, these"
+                + " values need more", problems.get(1).message());
     }
 
     @Test

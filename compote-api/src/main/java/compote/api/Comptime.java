@@ -28,8 +28,9 @@ import java.lang.annotation.Target;
  * elements and map keys are boxes, {@code String}, {@code Class} or enum constants. Collections
  * are embedded as immutable ones ({@code List.of}, {@code Set.of}, {@code Map.ofEntries}), which
  * reject {@code null}. The class declaring the value must be able to access every class it holds,
- * as its own code would. Primitive arrays may be of any size; {@code boolean} and reference
- * arrays are bound by the 64 KiB of code a method may hold.
+ * as its own code would. Values may be of any size, but a class file holds at most 65535
+ * constants: the distinct strings, classes and numbers of all the values of a class must fit, about
+ * 32000 distinct strings. Primitive arrays other than {@code boolean[]} take a few constants only.
  *
  * <p>The computation runs in a separate JVM, with the module's runtime module path, and must be
  * deterministic for builds to be reproducible.

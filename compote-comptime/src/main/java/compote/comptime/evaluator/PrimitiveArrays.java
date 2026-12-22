@@ -50,6 +50,11 @@ final class PrimitiveArrays {
         return chunks;
     }
 
+    /** How many chunks {@link #latin1Chunks} gives at most for an array of {@code length} elements. */
+    static int maxChunks(int length) {
+        return Math.max(1, Math.toIntExact(Math.ceilDiv((long) Long.BYTES * length, CHUNK)));
+    }
+
     private static byte[] fill(int size, Consumer<ByteBuffer> filler) {
         var buffer = ByteBuffer.allocate(size);
         filler.accept(buffer);
