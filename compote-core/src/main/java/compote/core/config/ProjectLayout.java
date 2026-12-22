@@ -2,15 +2,26 @@ package compote.core.config;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Where things are in a project. The layout is Maven's, so that Compote and Maven can build the
  * same sources; the output goes to {@code build/} so that the two never clean each other's files.
  */
 public record ProjectLayout(Path root) {
+
+    /** Directories that never hold a module of the project: outputs, sources, tool caches. */
+    private static final Set<String> NOT_MODULES = Set.of("build", "target", "node_modules", "src");
+    /** How deep below the root modules are searched for: {@code app/}, {@code libs/core/}, and so on. */
+    private static final int MAX_DEPTH = 4;
 
     public ProjectLayout {
         root = root.toAbsolutePath().normalize();
@@ -30,6 +41,42 @@ public record ProjectLayout(Path root) {
 
     public Path mainClasses() {
         return buildDir().resolve("classes");
+    }
+
+    /**
+     * The modules of the project rooted here: this directory when it is a module, otherwise the
+     * modules found below it, sorted by path. The search skips hidden directories and
+     * {@link #NOT_MODULES}, stops at a module and at {@link #MAX_DEPTH}, so that running in the
+     * wrong directory never walks a whole disk.
+     */
+    public List<ProjectLayout> modules() {
+        if (Files.isRegularFile(moduleInfo())) {
+            return List.of(this);
+        }
+        var modules = new ArrayList<ProjectLayout>();
+        try {
+            Files.walkFileTree(root, Set.of(), MAX_DEPTH, new SimpleFileVisitor<>() {
+                @Override
+                public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attributes) {
+                    if (dir.equals(root)) {
+                        return FileVisitResult.CONTINUE;
+                    }
+                    var name = dir.getFileName().toString();
+                    if (name.startsWith(".") || NOT_MODULES.contains(name)) {
+                        return FileVisitResult.SKIP_SUBTREE;
+                    }
+                    var module = new ProjectLayout(dir);
+                    if (Files.isRegularFile(module.moduleInfo())) {
+                        modules.add(module);
+                        return FileVisitResult.SKIP_SUBTREE;
+                    }
+                    return FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return modules.stream().sorted(Comparator.comparing(ProjectLayout::root)).toList();
     }
 
     /** The Java sources of the main source set, sorted so that every build sees the same order. */

@@ -49,7 +49,7 @@ Ce que Compote fait différemment :
 - Dossier de sortie : **`build/`** plutôt que `target/`, pour ne pas se marcher dessus avec Maven (`mvn clean` effacerait sinon la sortie de Compote, et inversement). Sous-dossiers : `build/classes`, `build/generated-sources`, `build/test-classes`, `build/libs`, `build/dist`.
 
 ### D4. Détection des modules (multi-module, étape 6)
-- **Le répertoire courant est un module s'il contient `src/main/java/module-info.java`. Sinon, Compote cherche récursivement les sous-dossiers qui en contiennent un**, en ignorant les dossiers cachés, `build/`, `target/` et `node_modules/`. On n'ajoute aucun fichier de config racine.
+- **Le répertoire courant est un module s'il contient `src/main/java/module-info.java`. Sinon, Compote cherche récursivement les sous-dossiers qui en contiennent un**, en ignorant les dossiers cachés, `build/`, `target/`, `node_modules/` et `src/`, sans descendre dans un module ni à plus de 4 niveaux (lancé dans le mauvais dossier, Compote ne parcourt pas tout un disque). On n'ajoute aucun fichier de config racine. Déjà en place avant l'étape 6 : `ProjectLayout.modules()`, et une erreur qui nomme les modules d'un dossier qui n'en est pas un.
 - Le graphe vient des `requires` lus au parse. Un `requires` qui vise un module du projet crée une arête interne, les autres sont résolus via `@Dependency`. Tri topologique, et en cas de cycle, erreur qui donne le chemin complet `a -> b -> c -> a` avec fichier et ligne de chaque `requires`.
 
 ### D5. Une `JavacTask` par module, ou le mode multi-module de javac

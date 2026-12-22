@@ -17,6 +17,7 @@ import compote.core.resolve.DependencyResolver.Root;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * Builds the project rooted at a directory.
@@ -38,6 +39,7 @@ public record ProjectBuild(Path root, ResolverSettings settings) {
      */
     public CompileResult compile() {
         var layout = new ProjectLayout(root);
+        rejectSeveralModules(layout);
         var problems = new Problems();
         var config = new ModuleInfoReader().read(layout.moduleInfo());
         Resolution dependencies;
@@ -69,6 +71,23 @@ public record ProjectBuild(Path root, ResolverSettings settings) {
         runtimeModulePath.addAll(modulePath.runtimePath());
         return new CompileResult(config.name(), layout.mainClasses(), sources.size(), dependencies.artifacts().size(),
                 runtimeModulePath, problems.list());
+    }
+
+    /**
+     * A directory that only holds modules is not one: say which modules it holds. A directory
+     * without any module is left to {@link ModuleInfoReader}, which reports the missing descriptor.
+     */
+    private static void rejectSeveralModules(ProjectLayout layout) {
+        var modules = layout.modules();
+        if (modules.isEmpty() || modules.equals(List.of(layout))) {
+            return;
+        }
+        var names = modules.stream()
+                .map(module -> layout.root().relativize(module.root()).toString())
+                .collect(Collectors.joining(", "));
+        throw new BuildException(Problem.error(SourceLocation.ofFile(layout.moduleInfo()),
+                "not a module: this directory holds the modules " + names
+                        + "; building several modules at once is not supported yet, build one from its directory"));
     }
 
     /** Resolves {@code declarations}, which {@link ModuleInfoReader} already checked. */

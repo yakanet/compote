@@ -93,6 +93,22 @@ class ProjectBuildTest {
     }
 
     @Test
+    void namesTheModulesOfADirectoryThatIsNotOne() {
+        var project = new TestProject(dir)
+                .file("app/src/main/java/module-info.java", "module demo.app { }\n")
+                .file("lib/src/main/java/module-info.java", "module demo.lib { }\n")
+                .file("lib/nested/src/main/java/module-info.java", "module demo.nested { }\n")
+                .file("build/copy/src/main/java/module-info.java", "module demo.copy { }\n")
+                .file(".hidden/src/main/java/module-info.java", "module demo.hidden { }\n");
+
+        var failure = assertThrows(BuildException.class, () -> new ProjectBuild(project.root()).compile());
+
+        var problem = failure.problems().getFirst();
+        assertEquals(dir.resolve("src/main/java/module-info.java"), problem.location().file());
+        assertTrue(problem.message().startsWith("not a module: this directory holds the modules app, lib;"), problem.message());
+    }
+
+    @Test
     void reportsNonLiteralDependency() {
         var project = new TestProject(dir).moduleInfo("""
                 import compote.api.Dependency;
