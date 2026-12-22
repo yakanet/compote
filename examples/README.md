@@ -39,9 +39,15 @@ bin/compote run -C examples/guava-indexed -- case hello_world   # helloWorld
 
 A REST server on Helidon SE 4 (`io.helidon.webserver`, virtual threads, JPMS modules), `demo.rest`.
 
-- 34 libraries resolved from one `@Dependency`.
+- 35 libraries resolved from two `@Dependency`.
 - The HTTP services are `@Indexed`: `Server` registers every class of the index, found at compile
   time.
+- They are jakarta.inject beans (`@Singleton`, `@Inject` constructor), sharing a `Statistics`
+  singleton. Compote resolves the graph while compiling (a missing or ambiguous bean, or a cycle,
+  is a compilation error with file and line) and writes the container `demo.rest.Beans` as
+  bytecode: `Server` gets each service with `Beans.get(type)`, which calls the constructors
+  directly. No reflection, no proxy, no scanning at startup (`javap -c -p -cp build/classes
+  demo.rest.Beans`).
 - The catalog is read from `src/main/resources/demo/rest/books.csv` and parsed by a `@Comptime`
   method while the module is built: resources are copied before javac, so the computation can read
   them. Two more `@Comptime` methods derive from it the JSON of the catalog and a `Map` of the books

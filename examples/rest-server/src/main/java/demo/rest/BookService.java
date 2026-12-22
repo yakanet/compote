@@ -7,18 +7,32 @@ import io.helidon.webserver.http.HttpRules;
 import io.helidon.webserver.http.HttpService;
 import io.helidon.webserver.http.ServerRequest;
 import io.helidon.webserver.http.ServerResponse;
+import jakarta.inject.Inject;
+import jakarta.inject.Singleton;
 
 /** {@code GET /books} and {@code GET /books/{id}}, answered from values computed at build time. */
 @Indexed
+@Singleton
 public class BookService implements HttpService {
+
+    private final Statistics statistics;
+
+    @Inject
+    public BookService(Statistics statistics) {
+        this.statistics = statistics;
+    }
 
     @Override
     public void routing(HttpRules rules) {
-        rules.get("/books", (request, response) -> sendJson(response, Catalog.json()))
+        rules.get("/books", (request, response) -> {
+                    statistics.served();
+                    sendJson(response, Catalog.json());
+                })
                 .get("/books/{id}", this::one);
     }
 
     private void one(ServerRequest request, ServerResponse response) {
+        statistics.served();
         var id = request.path().pathParameters().get("id");
         var book = Catalog.byId().get(id);
         if (book == null) {

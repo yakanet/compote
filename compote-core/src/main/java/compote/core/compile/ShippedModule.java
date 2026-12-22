@@ -5,6 +5,7 @@ import compote.api.spi.CompoteExtension;
 import compote.core.Compote;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Stream;
 
 /**
@@ -21,20 +22,26 @@ public record ShippedModule(String name, Path location) {
         return named(Dependency.class.getModule().getName());
     }
 
-    /** compote.api, then the annotation modules of {@code extensions} not listed yet. */
+    /**
+     * compote.api, then the annotation modules of {@code extensions} not listed yet. An annotation
+     * module Compote does not ship, such as jakarta.inject, comes from the project's dependencies.
+     */
     public static List<ShippedModule> withAnnotationsOf(List<CompoteExtension> extensions) {
-        return Stream.concat(Stream.of(api()), extensions.stream().map(extension -> named(extension.annotationModule())))
+        var annotations = extensions.stream().map(extension -> find(extension.annotationModule())).flatMap(Optional::stream);
+        return Stream.concat(Stream.of(api()), annotations)
                 .distinct()
                 .toList();
     }
 
     public static ShippedModule named(String name) {
-        var module = compoteLayer().configuration().findModule(name)
-                .orElseThrow(() -> new IllegalStateException(
-                        Compote.NAME + " ships " + name + ", which is missing from its module path"));
-        var location = module.reference().location()
-                .orElseThrow(() -> new IllegalStateException("cannot locate the module " + name));
-        return new ShippedModule(name, Path.of(location));
+        return find(name).orElseThrow(() -> new IllegalStateException(
+                Compote.NAME + " ships " + name + ", which is missing from its module path"));
+    }
+
+    private static Optional<ShippedModule> find(String name) {
+        return compoteLayer().configuration().findModule(name).map(module -> new ShippedModule(name,
+                Path.of(module.reference().location()
+                        .orElseThrow(() -> new IllegalStateException("cannot locate the module " + name)))));
     }
 
     /** The layer holding Compote's own modules, and so the extensions shipped with it. */

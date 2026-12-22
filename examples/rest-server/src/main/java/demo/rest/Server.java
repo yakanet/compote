@@ -16,14 +16,13 @@ public class Server {
         System.out.println("listening on http://localhost:" + server.port());
     }
 
-    /** The services of the index Compote generated while compiling: no classpath scanning at startup. */
+    /**
+     * The services of the index Compote generated while compiling, each created by the container
+     * Compote also generated: no classpath scanning and no reflection at startup.
+     */
     private static void services(HttpRouting.Builder routing) {
         for (var type : IndexedClasses.classes()) {
-            try {
-                routing.register((HttpService) type.getConstructor().newInstance());
-            } catch (ReflectiveOperationException e) {
-                throw new IllegalStateException("cannot create " + type, e);
-            }
+            routing.register((HttpService) Beans.get(type));
         }
     }
 

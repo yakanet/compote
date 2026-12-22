@@ -19,6 +19,7 @@
     <module>compote-indexed</module>
     <module>compote-indexed-processor</module>
     <module>compote-comptime</module>
+    <module>compote-inject</module>
     <module>compote-core</module>
     <module>compote-cli</module>
   </modules>
