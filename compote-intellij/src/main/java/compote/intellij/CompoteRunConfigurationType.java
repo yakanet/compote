@@ -4,7 +4,6 @@ import com.intellij.execution.RunManager;
 import com.intellij.execution.configurations.ConfigurationTypeUtil;
 import com.intellij.execution.configurations.RunConfiguration;
 import com.intellij.execution.configurations.SimpleConfigurationType;
-import com.intellij.icons.AllIcons;
 import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.util.NotNullLazyValue;
@@ -17,7 +16,7 @@ public final class CompoteRunConfigurationType extends SimpleConfigurationType {
 
     public CompoteRunConfigurationType() {
         super("Compote", "Compote", "Runs a Compote command: compile, test, run, package or dist",
-                NotNullLazyValue.lazy(() -> AllIcons.Actions.Execute));
+                NotNullLazyValue.lazy(() -> CompoteIcons.COMPOTE));
     }
 
     static CompoteRunConfigurationType instance() {
