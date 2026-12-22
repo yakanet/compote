@@ -12,7 +12,8 @@ import kotlin.Unit;
 import kotlin.coroutines.Continuation;
 
 /**
- * Once a project is open, suggests a sync when it looks like a Compote project never synced: a
+ * Once a project is open, has IntelliJ's project tracker watch a synced Compote project (see
+ * CompoteProjectAware), or suggests a sync when it looks like a Compote project never synced: a
  * {@code module-info.java} in Maven's layout, here or one directory below, and no Maven or
  * Gradle build file, whose own importers then own the project. Weaker than Compote's own search
  * on purpose: a suggestion, never an action.
@@ -24,7 +25,9 @@ public final class ProjectDetection implements ProjectActivity {
     @Override
     public Object execute(Project project, Continuation<? super Unit> continuation) {
         var base = project.getBasePath();
-        if (base != null && !ProjectSync.isSynced(project) && looksLikeCompote(Path.of(base))) {
+        if (ProjectSync.isSynced(project)) {
+            CompoteProjectAware.track(project);
+        } else if (base != null && looksLikeCompote(Path.of(base))) {
             CompoteSync.notification("Compote project", "Sync it to get its modules and libraries.",
                             NotificationType.INFORMATION)
                     .addAction(NotificationAction.createSimpleExpiring("Sync", () -> CompoteSync.run(project)))

@@ -1,7 +1,5 @@
 package compote.intellij;
 
-import com.intellij.openapi.application.ApplicationManager;
-import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.options.SettingsEditor;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.ComboBox;
@@ -9,7 +7,6 @@ import com.intellij.ui.RawCommandLineEditor;
 import com.intellij.ui.components.ActionLink;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.util.ui.FormBuilder;
-import java.nio.file.Path;
 import java.util.Objects;
 import java.util.stream.Stream;
 import javax.swing.JComponent;
@@ -34,7 +31,7 @@ final class CompoteRunSettingsEditor extends SettingsEditor<CompoteRunConfigurat
         command.setSelectedItem(configuration.command());
         module.setSelectedItem(configuration.module());
         arguments.setText(configuration.arguments());
-        showLauncher();
+        Launcher.showFound(project, launcher::setText);
     }
 
     @Override
@@ -47,7 +44,7 @@ final class CompoteRunSettingsEditor extends SettingsEditor<CompoteRunConfigurat
     protected JComponent createEditor() {
         var change = new ActionLink("Change...", event -> {
             CompoteSettings.show(project);
-            showLauncher();
+            Launcher.showFound(project, launcher::setText);
         });
         return FormBuilder.createFormBuilder()
                 .addLabeledComponent("Command:", command)
@@ -57,14 +54,5 @@ final class CompoteRunSettingsEditor extends SettingsEditor<CompoteRunConfigurat
                 .addLabeledComponent("Launcher:", launcher)
                 .addComponentToRightColumn(change)
                 .getPanel();
-    }
-
-    /** Shows the launcher a run would use, looked up off the event dispatch thread: it reads the file system and the PATH. */
-    private void showLauncher() {
-        var application = ApplicationManager.getApplication();
-        application.executeOnPooledThread(() -> {
-            var text = Launcher.find(project).map(Path::toString).orElse(Launcher.MISSING);
-            application.invokeLater(() -> launcher.setText(text), ModalityState.any());
-        });
     }
 }

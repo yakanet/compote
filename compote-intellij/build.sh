@@ -16,7 +16,7 @@ if [ ! -d "$idea/lib" ]; then
   echo "error: no IntelliJ IDEA at $idea; set IDEA_HOME to its Contents directory" >&2
   exit 1
 fi
-platform="$idea/lib/*"
+platform="$idea/lib/*:$idea/plugins/java/lib/*:$idea/plugins/java/lib/modules/*"
 
 junit_version=$(sed -n 's|.*<junit.version>\(.*\)</junit.version>.*|\1|p' "$here/../pom.xml")
 m2="$HOME/.m2/repository"

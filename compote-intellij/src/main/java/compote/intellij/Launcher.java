@@ -2,6 +2,8 @@ package compote.intellij;
 
 import com.intellij.execution.configurations.PathEnvironmentVariableUtil;
 import com.intellij.ide.util.PropertiesComponent;
+import com.intellij.openapi.application.ApplicationManager;
+import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.fileChooser.FileChooser;
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory;
 import com.intellij.openapi.project.Project;
@@ -10,11 +12,13 @@ import com.intellij.openapi.vfs.LocalFileSystem;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
+import java.util.function.Consumer;
 
 /**
- * Finds the {@code compote} launcher to run: the one chosen in Settings | Tools | Compote, else a
- * {@code bin/compote} in the project directory or one of its parents (a Compote checkout and its
- * examples), else {@code compote} on the PATH.
+ * Finds the {@code compote} launcher to run: the one chosen for the project in Settings | Tools |
+ * Compote, else a {@code bin/compote} in the project directory or one of its parents (a Compote
+ * checkout and its examples), else the one chosen there for every project, else {@code compote} on
+ * the PATH. The choices are paths of this machine: workspace and application settings, never shared.
  */
 final class Launcher {
 
@@ -27,14 +31,26 @@ final class Launcher {
     }
 
     static Optional<Path> find(Project project) {
-        return chosen().or(() -> above(Path.of(project.getBasePath())))
+        return chosen(PropertiesComponent.getInstance(project)).or(() -> above(Path.of(project.getBasePath())))
+                .or(() -> chosen(PropertiesComponent.getInstance()))
                 .or(() -> Optional.ofNullable(PathEnvironmentVariableUtil.findFirst("compote")).filter(Launcher::isLauncher));
     }
 
-    /** The launcher chosen in the settings, when it is still one. */
-    static Optional<Path> chosen() {
-        return Optional.ofNullable(PropertiesComponent.getInstance().getValue(CHOSEN_KEY)).map(Path::of)
-                .filter(Launcher::isLauncher);
+    /**
+     * Shows in {@code show} the launcher {@code project} runs, or what to do without one; looked up
+     * off the event dispatch thread, since it reads the file system and the PATH.
+     */
+    static void showFound(Project project, Consumer<String> show) {
+        var application = ApplicationManager.getApplication();
+        application.executeOnPooledThread(() -> {
+            var text = find(project).map(Path::toString).orElse(MISSING);
+            application.invokeLater(() -> show.accept(text), ModalityState.any());
+        });
+    }
+
+    /** The launcher chosen in {@code settings}, a project's or the application's, when it is still one. */
+    private static Optional<Path> chosen(PropertiesComponent settings) {
+        return Optional.ofNullable(settings.getValue(CHOSEN_KEY)).map(Path::of).filter(Launcher::isLauncher);
     }
 
     /**
@@ -45,13 +61,13 @@ final class Launcher {
         return path.isAbsolute() && Files.isRegularFile(path) && Files.isExecutable(path);
     }
 
-    /** The launcher text of the settings page, empty for none. */
-    static String chosenText() {
-        return PropertiesComponent.getInstance().getValue(CHOSEN_KEY, "");
+    /** The launcher text of the settings page for {@code settings}, a project's or the application's, empty for none. */
+    static String chosenText(PropertiesComponent settings) {
+        return settings.getValue(CHOSEN_KEY, "");
     }
 
-    static void choose(String path) {
-        PropertiesComponent.getInstance().setValue(CHOSEN_KEY, path.strip(), "");
+    static void choose(PropertiesComponent settings, String path) {
+        settings.setValue(CHOSEN_KEY, path.strip(), "");
     }
 
     private static Optional<Path> above(Path directory) {
@@ -79,7 +95,7 @@ final class Launcher {
             Messages.showErrorDialog(project, launcher + " is not an executable file", "Compote");
             return Optional.empty();
         }
-        choose(launcher.toString());
+        choose(PropertiesComponent.getInstance(), launcher.toString());
         return Optional.of(launcher);
     }
 }

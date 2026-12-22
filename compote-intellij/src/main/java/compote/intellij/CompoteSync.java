@@ -4,6 +4,8 @@ import com.intellij.notification.Notification;
 import com.intellij.notification.NotificationAction;
 import com.intellij.notification.NotificationGroupManager;
 import com.intellij.notification.NotificationType;
+import com.intellij.openapi.externalSystem.autoimport.ExternalSystemRefreshStatus;
+import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.progress.ProgressIndicator;
 import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.progress.Task;
@@ -32,8 +34,11 @@ final class CompoteSync {
         if (launcher.isEmpty()) {
             return;
         }
+        // Compote reads the files: what the editors hold must be on disk.
+        FileDocumentManager.getInstance().saveAllDocuments();
         var command = CompoteCommand.of(project, launcher.get());
         var directory = Path.of(project.getBasePath());
+        CompoteProjectAware.syncStarts(project);
         ProgressManager.getInstance().run(new Task.Backgroundable(project, "Syncing Compote project", true) {
             private CompoteModel model;
 
@@ -47,11 +52,19 @@ final class CompoteSync {
             public void onSuccess() {
                 ProjectSync.apply(project, model);
                 CompoteRunConfigurationType.addDefaults(project);
+                CompoteProjectAware.track(project);
+                CompoteProjectAware.syncEnds(project, ExternalSystemRefreshStatus.SUCCESS);
                 report(project, model, command.executable(), command.javaHome());
             }
 
             @Override
+            public void onCancel() {
+                CompoteProjectAware.syncEnds(project, ExternalSystemRefreshStatus.CANCEL);
+            }
+
+            @Override
             public void onThrowable(Throwable error) {
+                CompoteProjectAware.syncEnds(project, ExternalSystemRefreshStatus.FAILURE);
                 notifyWithSettings(project, "Compote sync failed", message(error), NotificationType.ERROR);
             }
         });
