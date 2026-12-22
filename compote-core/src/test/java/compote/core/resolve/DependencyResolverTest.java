@@ -146,9 +146,11 @@ class DependencyResolverTest {
 
     @Test
     void reportsMissingDeclaredDependencyAtItsDeclaration() {
-        var problem = resolve(repository.settings(dir.resolve("local")), List.of(root("org.example:nope:1.0", 3)))
-                .problems().getFirst();
+        var problems = resolve(repository.settings(dir.resolve("local")), List.of(root("org.example:nope:1.0", 3)))
+                .problems();
 
+        assertEquals(1, problems.size(), "reported once: " + problems);
+        var problem = problems.getFirst();
         assertEquals(3, problem.location().line());
         assertTrue(problem.location().file().endsWith("module-info.java"));
         assertTrue(problem.message().startsWith("cannot resolve org.example:nope:1.0: not found"), problem.message());
@@ -159,8 +161,10 @@ class DependencyResolverTest {
         repository.library("org.example:lib:1", dependencies(dependency("org.example:mid:1", "")));
         repository.library("org.example:mid:1", dependencies(dependency("org.example:missing:1", "")));
 
-        var problem = resolve("org.example:lib:1").problems().getFirst();
+        var problems = resolve("org.example:lib:1").problems();
 
+        assertEquals(1, problems.size(), "reported once: " + problems);
+        var problem = problems.getFirst();
         assertTrue(problem.message().startsWith("cannot resolve org.example:missing:1: not found"), problem.message());
         assertTrue(problem.message().endsWith("(required by org.example:mid:1 <- org.example:lib:1)"), problem.message());
     }

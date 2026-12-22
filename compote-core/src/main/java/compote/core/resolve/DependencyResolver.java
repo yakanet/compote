@@ -130,6 +130,7 @@ public final class DependencyResolver {
     /** Downloads the jars of the final selection, in parallel, and reads the module each one provides. */
     private List<ResolvedArtifact> fetchFiles(Pass pass, List<Problem> problems) {
         var reached = pass.reached.entrySet().stream()
+                .filter(entry -> !pass.failed.contains(entry.getKey()))
                 .sorted(Comparator.comparing(entry -> entry.getKey().toString()))
                 .toList();
         List<Outcome<ResolvedArtifact>> outcomes = Parallel.map(reached, entry -> {
@@ -245,6 +246,8 @@ public final class DependencyResolver {
         final Map<LibraryId, List<String>> requested = new HashMap<>();
         final Map<LibraryId, Reach> reached = new LinkedHashMap<>();
         final List<Problem> problems = new ArrayList<>();
+        /** The libraries whose POM could not be read, already reported: no jar to fetch for them. */
+        final Set<LibraryId> failed = new HashSet<>();
         private final ExecutorService prefetch;
 
         Pass(Map<LibraryId, String> selected, ExecutorService prefetch) {
@@ -275,6 +278,7 @@ public final class DependencyResolver {
                     reach(node);
                     if (outcome.failure != null) {
                         problems.add(problem(node.root, node.path, node.id.at(versions.get(node.id)), outcome.failure));
+                        failed.add(node.id);
                         continue;
                     }
                     for (var dependency : outcome.value.dependencies()) {
