@@ -61,8 +61,16 @@ public final class DependencyResolver {
         this.poms = new PomResolver(store);
     }
 
-    /** A dependency declared by the module being built. */
-    public record Root(Coordinates coordinates, SourceLocation location) {
+    /**
+     * A dependency declared by the module being built, which keeps its version, or by a project
+     * module it requires: then one requested version among the others, the highest winning.
+     */
+    public record Root(Coordinates coordinates, SourceLocation location, boolean direct) {
+
+        /** A dependency the module being built declares itself. */
+        public Root(Coordinates coordinates, SourceLocation location) {
+            this(coordinates, location, true);
+        }
     }
 
     public enum Scope { COMPILE, RUNTIME }
@@ -80,7 +88,7 @@ public final class DependencyResolver {
 
         /** Whether the module declares this dependency itself. */
         public boolean direct() {
-            return path.isEmpty();
+            return path.isEmpty() && root.direct();
         }
     }
 
@@ -90,11 +98,13 @@ public final class DependencyResolver {
 
     /**
      * Resolves {@code roots}, which {@code ModuleInfoReader} already checked: each library
-     * declared once, at a version resolution supports.
+     * declared once by the module, at a version resolution supports. The module's own roots come
+     * first, so that the libraries they reach are reported as theirs.
      */
     public Resolution resolve(List<Root> roots) {
         var problems = new ArrayList<Problem>();
         var direct = roots.stream()
+                .filter(Root::direct)
                 .collect(Collectors.toMap(root -> root.coordinates().id(), root -> root.coordinates().version()));
 
         try (var prefetch = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -236,9 +246,15 @@ public final class DependencyResolver {
             var visited = new HashSet<VisitKey>();
             var frontier = new ArrayList<Node>();
             for (var root : roots) {
-                var node = new Node(root.coordinates().id(), "jar", Scope.COMPILE, Set.of(), root, List.of());
-                visited.add(node.visitKey());
-                frontier.add(node);
+                var id = root.coordinates().id();
+                if (!root.direct()) {
+                    requested.computeIfAbsent(id, key -> new ArrayList<>()).add(root.coordinates().version());
+                    versions.putIfAbsent(id, root.coordinates().version());
+                }
+                var node = new Node(id, "jar", Scope.COMPILE, Set.of(), root, List.of());
+                if (visited.add(node.visitKey())) {
+                    frontier.add(node);
+                }
             }
             while (!frontier.isEmpty()) {
                 var outcomes = Parallel.map(frontier, this::effectivePom);

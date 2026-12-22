@@ -16,8 +16,10 @@ import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 
 /**
- * Collects, as javac analyzes them, the classes of the module that have a
- * {@code public static void main(String[])} method, nested ones included.
+ * Collects, as javac analyzes them, the classes of the module that have a static main method
+ * the {@code java} launcher of JDK 25 starts: {@code static void main(String[])} or
+ * {@code static void main()}, not private; nested classes included. Instance main methods are
+ * ignored.
  *
  * @param elements the task's elements
  * @param types    the task's types
@@ -50,10 +52,16 @@ record MainMethods(Elements elements, Types types, SortedSet<String> classes) im
 
     private boolean isMain(ExecutableElement method) {
         return method.getSimpleName().contentEquals("main")
-                && method.getModifiers().containsAll(List.of(Modifier.PUBLIC, Modifier.STATIC))
+                && method.getModifiers().contains(Modifier.STATIC)
+                && !method.getModifiers().contains(Modifier.PRIVATE)
                 && method.getReturnType().getKind() == TypeKind.VOID
-                && method.getParameters().size() == 1
-                && types.isSameType(method.getParameters().getFirst().asType(), stringArray());
+                && hasMainParameters(method);
+    }
+
+    private boolean hasMainParameters(ExecutableElement method) {
+        var parameters = method.getParameters();
+        return parameters.isEmpty()
+                || parameters.size() == 1 && types.isSameType(parameters.getFirst().asType(), stringArray());
     }
 
     private TypeMirror stringArray() {

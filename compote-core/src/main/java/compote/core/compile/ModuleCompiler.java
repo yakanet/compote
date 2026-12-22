@@ -17,6 +17,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -32,7 +33,7 @@ public final class ModuleCompiler {
      * Compiles {@code spec}, adding javac's diagnostics to {@code problems}. Resources are copied
      * first, so that processors and the actions run once compiled see them.
      *
-     * @return the classes with a {@code public static void main(String[])} method, sorted by binary name
+     * @return the classes with a static main method, sorted by binary name
      */
     public List<String> compile(CompileSpec spec, Problems problems) {
         FileTrees.deleteRecursively(spec.classes());
@@ -42,12 +43,19 @@ public final class ModuleCompiler {
         boolean success;
         ExtensionCompilation compilation;
         MainMethods mainMethods;
+        // javac reports some diagnostics of module-info.java again in each round of annotation processing.
+        var reported = new HashSet<Problem>();
         try (var files = Javac.fileManager(compiler, null)) {
             Files.createDirectories(spec.classes());
             var task = (JavacTask) compiler.getTask(
                     otherOutput,
                     files,
-                    diagnostic -> problems.add(JavacDiagnostics.toProblem(diagnostic)),
+                    diagnostic -> {
+                        var problem = JavacDiagnostics.toProblem(diagnostic);
+                        if (reported.add(problem)) {
+                            problems.add(problem);
+                        }
+                    },
                     options(spec),
                     null,
                     files.getJavaFileObjectsFromPaths(spec.sources()));

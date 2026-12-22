@@ -1,28 +1,20 @@
 package compote.core;
 
-import compote.core.compile.CompileSpec;
-import compote.core.compile.Extensions;
-import compote.core.compile.ModuleCompiler;
-import compote.core.compile.ModulePath;
-import compote.core.compile.ModulePathCheck;
-import compote.core.compile.ShippedModule;
 import compote.core.archive.JarWriter;
 import compote.core.config.ModuleConfig;
-import compote.core.config.ModuleConfig.Declaration;
 import compote.core.config.ModuleInfoReader;
 import compote.core.config.ProjectLayout;
-import compote.core.internal.Problems;
+import compote.core.project.ModuleBuilder;
+import compote.core.project.ModuleGraph;
 import compote.core.repository.ArtifactStore;
 import compote.core.resolve.DependencyResolver;
-import compote.core.resolve.DependencyResolver.Resolution;
-import compote.core.resolve.DependencyResolver.Root;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Optional;
 import java.util.jar.JarFile;
 import java.util.stream.Collectors;
 
@@ -40,42 +32,55 @@ public record ProjectBuild(Path root, ResolverSettings settings) {
 
     /**
      * Reads the module configuration, resolves its dependencies and extensions, and compiles the
-     * main sources.
+     * main sources of the module this directory holds.
      *
-     * @throws BuildException with the file, line and cause of every error found
+     * @throws BuildException with the file, line and cause of every error found, or when the
+     *                        directory holds several modules
      */
     public CompileResult compile() {
-        var layout = new ProjectLayout(root);
-        rejectSeveralModules(layout);
-        var problems = new Problems();
-        var config = new ModuleInfoReader().read(layout.moduleInfo());
-        Resolution dependencies;
-        Resolution extensionArtifacts;
-        try (var store = new ArtifactStore(settings)) {
-            dependencies = resolve(store, config.dependencies(), problems);
-            extensionArtifacts = resolve(store, config.extensions(), problems);
+        rejectSeveralModules(new ProjectLayout(root));
+        return compileAll().getFirst();
+    }
+
+    /**
+     * Compiles every module of the project, this directory or the modules below it (see
+     * {@link ProjectLayout#modules()}), each after the project modules it requires, which it is
+     * compiled and run against.
+     *
+     * @return the modules compiled, in build order
+     * @throws BuildException with the file, line and cause of every error found
+     */
+    public List<CompileResult> compileAll() {
+        var layouts = new ProjectLayout(root).modules();
+        if (layouts.isEmpty()) {
+            layouts = List.of(new ProjectLayout(root));
         }
-        problems.throwIfErrors();
-
-        var shippedExtensions = Extensions.shippedActiveIn(config);
-        var extensions = new ArrayList<>(shippedExtensions);
-        extensions.addAll(Extensions.declared(config.extensions(), extensionArtifacts.artifacts(), problems));
-        var shipped = ShippedModule.withAnnotationsOf(shippedExtensions);
-        var modulePath = ModulePath.of(config, shipped, dependencies.artifacts(), problems);
-        ModulePathCheck.check(config, modulePath, problems);
-        problems.throwIfErrors();
-
-        var sources = layout.mainSources();
-        var runtimeModulePath = new ArrayList<Path>();
-        runtimeModulePath.add(layout.mainClasses());
-        runtimeModulePath.addAll(modulePath.runtimePath());
-        var mainClasses = new ModuleCompiler().compile(new CompileSpec(config.name(), modulePath.compilePath(), sources,
-                layout.mainClasses(), layout.mainResourceFiles(), extensions, layout.mainJava(), runtimeModulePath), problems);
-        problems.throwIfErrors();
-        var mainClass = mainClass(config, mainClasses, problems);
-        problems.throwIfErrors();
-        return new CompileResult(config.name(), layout.mainClasses(), sources.size(), dependencies.artifacts().size(),
-                runtimeModulePath, mainClass, mainClasses, problems.list());
+        var configs = new ArrayList<ModuleConfig>();
+        var layoutOf = new HashMap<String, ProjectLayout>();
+        var problems = new ArrayList<Problem>();
+        for (var layout : layouts) {
+            try {
+                var config = new ModuleInfoReader().read(layout.moduleInfo());
+                configs.add(config);
+                layoutOf.put(config.name(), layout);
+            } catch (BuildException e) {
+                problems.addAll(e.problems());
+            }
+        }
+        if (!problems.isEmpty()) {
+            throw new BuildException(problems);
+        }
+        var graph = ModuleGraph.of(configs);
+        var ordered = graph.ordered();
+        var built = new HashMap<String, ModuleBuilder.Built>();
+        try (var store = new ArtifactStore(settings)) {
+            var builder = new ModuleBuilder(new DependencyResolver(store), graph.modules().keySet());
+            for (var config : ordered) {
+                var upstream = graph.upstream(config, ordered).stream().map(module -> built.get(module.name())).toList();
+                built.put(config.name(), builder.build(layoutOf.get(config.name()), config, upstream));
+            }
+        }
+        return ordered.stream().map(config -> built.get(config.name()).result()).toList();
     }
 
     /**
@@ -85,7 +90,7 @@ public record ProjectBuild(Path root, ResolverSettings settings) {
      * @throws BuildException when the resources hold a manifest, or {@code SOURCE_DATE_EPOCH} is not a number
      */
     public PackageResult packageModule(CompileResult compiled) {
-        var layout = new ProjectLayout(root);
+        var layout = new ProjectLayout(compiled.root());
         var manifest = layout.mainResources().resolve(JarFile.MANIFEST_NAME);
         if (Files.exists(manifest)) {
             throw new BuildException(Problem.error(SourceLocation.ofFile(manifest),
@@ -109,7 +114,7 @@ public record ProjectBuild(Path root, ResolverSettings settings) {
      */
     public RunCommand runCommand(CompileResult compiled, List<String> arguments) {
         var mainClass = compiled.mainClass().orElseThrow(() -> new BuildException(Problem.error(
-                SourceLocation.ofFile(new ProjectLayout(root).moduleInfo()), noMainClass(compiled))));
+                SourceLocation.ofFile(new ProjectLayout(compiled.root()).moduleInfo()), noMainClass(compiled))));
         var command = new ArrayList<String>();
         command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
         command.addAll(List.of("--module-path", compiled.runtimeModulePath().stream().map(Path::toString)
@@ -119,27 +124,39 @@ public record ProjectBuild(Path root, ResolverSettings settings) {
         return new RunCommand(command);
     }
 
-    private static String noMainClass(CompileResult compiled) {
-        if (compiled.mainClasses().isEmpty()) {
-            return "no main class: no class of " + compiled.moduleName() + " has a public static void main(String[]) method";
+    /**
+     * The module to run among {@code compiled}: the one named {@code moduleName} when given,
+     * otherwise the only one with a main class.
+     *
+     * @throws BuildException when there is no such module, or several
+     */
+    public CompileResult moduleToRun(List<CompileResult> compiled, String moduleName) {
+        var location = SourceLocation.ofFile(root);
+        if (moduleName != null) {
+            return compiled.stream().filter(module -> module.moduleName().equals(moduleName)).findFirst()
+                    .orElseThrow(() -> new BuildException(Problem.error(location, "no module " + moduleName + " here: "
+                            + compiled.stream().map(CompileResult::moduleName).collect(Collectors.joining(", ")))));
         }
-        return "several main classes: " + String.join(", ", compiled.mainClasses()) + "; choose one with @MainClass";
+        if (compiled.size() == 1) {
+            return compiled.getFirst();
+        }
+        var runnable = compiled.stream().filter(module -> module.mainClass().isPresent()).toList();
+        if (runnable.size() == 1) {
+            return runnable.getFirst();
+        }
+        if (runnable.isEmpty()) {
+            throw new BuildException(Problem.error(location, "no module here has a main class"));
+        }
+        var names = runnable.stream().map(CompileResult::moduleName).collect(Collectors.joining(", "));
+        throw new BuildException(Problem.error(location, "several modules have a main class: " + names
+                + "; choose one with --module"));
     }
 
-    /** The class {@code @MainClass} names, which must have a main method, or else the only class with one. */
-    private static Optional<String> mainClass(ModuleConfig config, List<String> mainClasses, Problems problems) {
-        if (config.mainClass().isPresent()) {
-            var declared = config.mainClass().get();
-            if (!mainClasses.contains(declared.binaryName())) {
-                problems.add(Problem.error(declared.location(), "@MainClass " + declared.binaryName() + ": "
-                        + config.name() + " has no class of that name with a public static void main(String[]) method"));
-            }
-            return Optional.of(declared.binaryName());
+    private static String noMainClass(CompileResult compiled) {
+        if (compiled.mainClasses().isEmpty()) {
+            return "no main class: no class of " + compiled.moduleName() + " has a static main method";
         }
-        if (mainClasses.size() == 1) {
-            return Optional.of(mainClasses.getFirst());
-        }
-        return Optional.empty();
+        return "several main classes: " + String.join(", ", compiled.mainClasses()) + "; choose one with @MainClass";
     }
 
     /**
@@ -155,17 +172,7 @@ public record ProjectBuild(Path root, ResolverSettings settings) {
                 .map(module -> layout.root().relativize(module.root()).toString())
                 .collect(Collectors.joining(", "));
         throw new BuildException(Problem.error(SourceLocation.ofFile(layout.moduleInfo()),
-                "not a module: this directory holds the modules " + names
-                        + "; building several modules at once is not supported yet, build one from its directory"));
-    }
-
-    /** Resolves {@code declarations}, which {@link ModuleInfoReader} already checked. */
-    private static Resolution resolve(ArtifactStore store, List<Declaration> declarations, Problems problems) {
-        var roots = declarations.stream()
-                .map(declaration -> new Root(declaration.coordinates(), declaration.location()))
-                .toList();
-        var resolution = new DependencyResolver(store).resolve(roots);
-        problems.addAll(resolution.problems());
-        return resolution;
+                "not a module: this directory holds the modules " + names + "; build them all with compileAll"
+                        + " (the compile command does), or one from its directory"));
     }
 }

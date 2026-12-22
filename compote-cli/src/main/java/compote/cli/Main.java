@@ -33,6 +33,7 @@ public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
 
             options:
               -C, --project <dir>   project directory (default: current directory)
+              --module <name>       the module to run, when several have a main class
               -h, --help            show this help
             """.formatted(Compote.NAME);
 
@@ -48,6 +49,7 @@ public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
     int run(String... args) {
         String command = null;
         var project = workingDirectory;
+        String module = null;
         var options = beforeSeparator(List.of(args));
         var programArguments = afterSeparator(List.of(args));
         for (int i = 0; i < options.size(); i++) {
@@ -63,6 +65,13 @@ public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
                     }
                     i++;
                     project = workingDirectory.resolve(options.get(i));
+                }
+                case "--module" -> {
+                    if (i + 1 == options.size()) {
+                        return usageError("missing module name after " + arg);
+                    }
+                    i++;
+                    module = options.get(i);
                 }
                 default -> {
                     if (arg.startsWith("-")) {
@@ -82,22 +91,25 @@ public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
             return usageError("program arguments are only for run");
         }
         var build = new ProjectBuild(project);
+        var moduleName = module;
         return switch (command) {
             case "compile" -> building(() -> {
-                compiled(build.compile());
+                build.compileAll().forEach(this::compiled);
                 return OK;
             });
             case "package" -> building(() -> {
-                var result = build.packageModule(build.compile());
-                compiled(result.compiled());
-                out.printf("packaged %s -> %s%n", result.compiled().moduleName(),
-                        Problem.displayPath(result.jar(), workingDirectory));
+                var compiled = build.compileAll();
+                compiled.forEach(this::compiled);
+                for (var result : compiled) {
+                    var jar = build.packageModule(result).jar();
+                    out.printf("packaged %s -> %s%n", result.moduleName(), Problem.displayPath(jar, workingDirectory));
+                }
                 return OK;
             });
             case "run" -> building(() -> {
-                var compiled = build.compile();
-                compiled(compiled);
-                var runCommand = build.runCommand(compiled, programArguments);
+                var compiled = build.compileAll();
+                compiled.forEach(this::compiled);
+                var runCommand = build.runCommand(build.moduleToRun(compiled, moduleName), programArguments);
                 out.flush();
                 return runCommand.start();
             });

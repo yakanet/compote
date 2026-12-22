@@ -78,7 +78,7 @@ class PackageAndRunTest {
 
                         class Outer {
                             static class Inner {
-                                public static void main(String... args) {
+                                static void main(String... args) {
                                     System.out.println(String.join("+", args));
                                 }
                             }
@@ -124,8 +124,8 @@ class PackageAndRunTest {
         var failure = assertThrows(BuildException.class, () -> new ProjectBuild(project.root()).compile());
 
         var problem = failure.problems().getFirst();
-        assertEquals("@MainClass demo.Missing: demo.app has no class of that name with a public static void"
-                + " main(String[]) method", problem.message());
+        assertEquals("@MainClass demo.Missing: demo.app has no class of that name with a static main method",
+                problem.message());
         assertEquals(3, problem.location().line());
     }
 
@@ -140,7 +140,7 @@ class PackageAndRunTest {
 
         assertEquals("several main classes: demo.First, demo.Second; choose one with @MainClass",
                 severalFailure.problems().getFirst().message());
-        assertEquals("no main class: no class of demo.app has a public static void main(String[]) method",
+        assertEquals("no main class: no class of demo.app has a static main method",
                 noneFailure.problems().getFirst().message());
     }
 

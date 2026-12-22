@@ -3,15 +3,15 @@ package compote.core.compile;
 import compote.core.Compote;
 import compote.core.Problem;
 import compote.core.SourceLocation;
-import compote.core.config.ModuleConfig;
 import compote.core.internal.Problems;
 import compote.core.resolve.DependencyResolver.ResolvedArtifact;
 import compote.core.resolve.DependencyResolver.Scope;
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * The modules a module is compiled and run against, and where each one comes from. Both module
@@ -40,36 +40,33 @@ public record ModulePath(List<Entry> entries) {
     }
 
     /**
-     * The modules shipped with Compote, needed at runtime only when required without
-     * {@code static}, then every resolved jar. Two jars providing the same module are an error.
+     * The modules shipped with Compote, needed at runtime only when {@code shippedAtRuntime} names
+     * them; then {@code projectModules}, the project modules the module requires, directly or
+     * not; then every resolved jar. A module provided twice is an error.
      */
-    public static ModulePath of(ModuleConfig config, List<ShippedModule> shipped, List<ResolvedArtifact> artifacts,
-                                Problems problems) {
-        var entries = new ArrayList<Entry>();
-        var byModule = new HashMap<String, Entry>();
+    public static ModulePath of(List<ShippedModule> shipped, Set<String> shippedAtRuntime, List<Entry> projectModules,
+                                List<ResolvedArtifact> artifacts, Problems problems) {
+        var entries = new LinkedHashMap<String, Entry>();
         for (var module : shipped) {
-            var atRuntime = config.requirement(module.name())
-                    .filter(requirement -> !requirement.isStatic())
-                    .isPresent();
-            var entry = new Entry(module.name(), module.location(), Compote.NAME, null, false, true, atRuntime);
-            entries.add(entry);
-            byModule.put(entry.moduleName(), entry);
+            add(entries, new Entry(module.name(), module.location(), Compote.NAME, null, false, true,
+                    shippedAtRuntime.contains(module.name())), problems);
         }
+        projectModules.forEach(entry -> add(entries, entry, problems));
         for (var artifact : artifacts) {
-            if (artifact.file() == null) {
-                continue;
+            if (artifact.file() != null) {
+                add(entries, new Entry(artifact.moduleName(), artifact.file(), artifact.coordinates().toString(),
+                        artifact.root().location(), artifact.direct(), artifact.scope() == Scope.COMPILE, true), problems);
             }
-            var entry = new Entry(artifact.moduleName(), artifact.file(), artifact.coordinates().toString(),
-                    artifact.root().location(), artifact.direct(), artifact.scope() == Scope.COMPILE, true);
-            var previous = byModule.putIfAbsent(entry.moduleName(), entry);
-            if (previous != null) {
-                problems.add(Problem.error(entry.location(), "module " + entry.moduleName() + " is provided by both "
-                        + previous.origin() + " and " + entry.origin()));
-                continue;
-            }
-            entries.add(entry);
         }
-        return new ModulePath(entries);
+        return new ModulePath(List.copyOf(entries.values()));
+    }
+
+    private static void add(Map<String, Entry> entries, Entry entry, Problems problems) {
+        var previous = entries.putIfAbsent(entry.moduleName(), entry);
+        if (previous != null) {
+            problems.add(Problem.error(entry.location(), "module " + entry.moduleName() + " is provided by both "
+                    + previous.origin() + " and " + entry.origin()));
+        }
     }
 
     Optional<Entry> find(String moduleName) {

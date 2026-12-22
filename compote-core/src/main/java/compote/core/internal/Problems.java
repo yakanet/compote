@@ -6,7 +6,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 
-/** The problems of one build, collected phase after phase. */
+/** The problems of one module's build, collected phase after phase. */
 public final class Problems {
 
     private final List<Problem> problems = new ArrayList<>();

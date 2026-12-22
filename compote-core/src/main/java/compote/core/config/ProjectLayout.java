@@ -20,8 +20,11 @@ import java.util.SortedMap;
  */
 public record ProjectLayout(Path root) {
 
-    /** Directories that never hold a module of the project: outputs, sources, tool caches. */
-    private static final Set<String> NOT_MODULES = Set.of("build", "target", "node_modules", "src");
+    /**
+     * Directories that never hold a module of the project: outputs, sources, tool caches, and
+     * example projects, which are built on their own.
+     */
+    private static final Set<String> NOT_MODULES = Set.of("build", "target", "node_modules", "src", "examples");
     /** How deep below the root modules are searched for: {@code app/}, {@code libs/core/}, and so on. */
     private static final int MAX_DEPTH = 4;
 
