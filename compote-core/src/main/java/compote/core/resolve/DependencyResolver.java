@@ -50,7 +50,6 @@ import java.util.stream.Collectors;
  */
 public final class DependencyResolver {
 
-    private static final Set<String> TRANSITIVE_SCOPES = Set.of("compile", "runtime");
     private static final int MAX_PASSES = 20;
 
     private final ArtifactStore store;
@@ -169,7 +168,7 @@ public final class DependencyResolver {
                     .map(ModuleDescriptor::name)
                     .orElseThrow(() -> new ResolutionException("no module found in " + file));
         } catch (FindException e) {
-            throw new ResolutionException("cannot be used as a module: " + e.getMessage(), null, e);
+            throw new ResolutionException("cannot be used as a module: " + withCause(e), null, e);
         }
         return new ResolvedArtifact(coordinates, reach.scope, file, moduleName, reach.root, reach.path);
     }
@@ -187,6 +186,17 @@ public final class DependencyResolver {
             location = root.location();
         }
         return Problem.error(location, message.toString());
+    }
+
+    /**
+     * The message of {@code e} and of its cause: "Error reading module" alone does not say that,
+     * for instance, the jar targets a newer Java ("Unsupported major.minor version 71.0").
+     */
+    private static String withCause(FindException e) {
+        if (e.getCause() == null) {
+            return e.getMessage();
+        }
+        return e.getMessage() + ": " + e.getCause().getMessage();
     }
 
     /** How a library was first reached, and the strongest scope it was reached with. */
@@ -305,7 +315,7 @@ public final class DependencyResolver {
         }
 
         private static boolean isFollowed(Node parent, EffectivePom.Dependency dependency) {
-            if (dependency.optional() || !TRANSITIVE_SCOPES.contains(dependency.scope())) {
+            if (!dependency.isFollowed()) {
                 return false;
             }
             for (var exclusion : parent.exclusions) {

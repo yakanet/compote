@@ -75,7 +75,7 @@ Contrainte d'origine « Maven Resolver, ne pas réécrire d'algorithme de résol
 
 Ce que Compote fait, avec le JDK seul (`java.net.http`, `java.xml`, virtual threads) :
 - disposition des dépôts Maven, cache partagé `~/.m2/repository` (ou `-Dmaven.repo.local`), Maven Central comme dépôt distant ; téléchargements vérifiés par SHA-1, écriture atomique ;
-- lecture pragmatique des POM, comme Gradle : parents, propriétés, `dependencyManagement` et import de BOM, scopes, dépendances optionnelles, exclusions, profils actifs par défaut ou activés par JDK ou par propriété ; tout ce qui n'est pas géré (intervalles de versions, SNAPSHOT, relocations, propriétés inconnues) est une erreur avec le POM et la ligne ;
+- lecture pragmatique des POM, comme Gradle : parents, propriétés, `dependencyManagement` et import de BOM, scopes, dépendances optionnelles, exclusions, profils actifs par défaut ou activés par JDK ou par propriété ; tout ce qui n'est pas géré (intervalles de versions, SNAPSHOT, relocations, propriétés inconnues) est une erreur avec le POM et la ligne. Amendé le 2026-12-22 pour Quarkus : une propriété inconnue dans la version d'une dépendance reste telle quelle, comme chez Maven, et n'est une erreur que là où la version sert (dépendance suivie, BOM importé) ;
 - **règle de conflit : la version la plus haute l'emporte, et une déclaration directe (`@Dependency`) l'emporte toujours** ; comparaison des versions selon les règles de Maven (`ComparableVersion`).
 - Plus tard : tests différentiels contre Maven Resolver (en scope test seulement) sur un corpus d'artefacts populaires ; écarts voulus documentés.
 
@@ -268,6 +268,8 @@ Reporté de la revue de l'étape 2 (à traiter quand l'étape concernée arrive)
 6 bis. **Injection comptime** (D14). D'abord dans un seul module, puis entre modules avec les index. Tests : graphe valide compilé et lancé, dépendance non satisfaite, ambiguïté, cycle, bean d'un package non exporté. Ensuite, extensions locales au projet (D15).
 7. **`bootstrap.sh`.** Stages 1 à 3, `cmp` des JAR des stages 2 et 3, échec explicite en cas de différence.
    Fait le 2026-12-22 : Compote se construit lui-même (6 modules, environ 1 s) et les JAR des stages 2 et 3 sont identiques octet pour octet.
+
+Exemples (2026-12-22, pendant l'absence de l'utilisateur) : `examples/guava-indexed` (Guava, `@Indexed`, `@Comptime`) et `examples/rest-server` (Helidon SE 4.5.8, services `@Indexed`, catalogue CSV analysé au build). Helidon 27 est compilé pour Java 27 (classes en version 71), inutilisable sur JDK 25 : le message d'erreur donne désormais la cause. La résolution de Quarkus 4 a demandé une interpolation paresseuse (`${maven.version}` dans des BOM). Analyse d'une intégration avec Quarkus : `.claude/plans/2026-12-22-quarkus.md`.
 8. **`compote test`** avec JUnit (D9), puis un plan pour retirer Maven.
 
 À chaque étape : coder, lancer `mvn verify` (puis Compote quand ce sera possible), résumer, et s'arrêter pour relecture. `CLAUDE.md` est créé à l'étape 1 et tenu à jour ensuite.

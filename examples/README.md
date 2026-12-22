@@ -1,0 +1,54 @@
+# Examples
+
+Each directory is a project of its own, built with Compote: the only build file is
+`src/main/java/module-info.java`. They are not modules of the Compote repository; build them from
+their directory. Dependencies come from Maven Central into `~/.m2/repository`.
+
+From the root of the repository, with a JDK 25:
+
+```sh
+mvn -B -q compile                                    # the development launcher runs from target/classes
+bin/compote run -C examples/guava-indexed -- primes 12
+bin/compote run -C examples/rest-server              # then: curl localhost:8080/books
+```
+
+`bin/compote package -C <example>` writes `build/<module>.jar`, a reproducible modular jar.
+
+## guava-indexed
+
+A command line tool, `demo.tools`.
+
+- A dependency: `@Dependency("com.google.guava:guava:...")` and `requires com.google.common`.
+  Compote resolves Guava and its dependencies, checks the `requires` against them, and puts them
+  on the module path.
+- `@Indexed` (an extension shipped with Compote, active because the module
+  `requires static compote.indexed`): the commands are listed at compile time in
+  `demo.tools.IndexedClasses`, as class literals. Nothing scans the class path at runtime.
+- `@Comptime`: `Primes.table()` computes the first 10,000 primes with Guava's `IntMath.isPrime`
+  while the module is built. The method body is replaced by a single `ldc` of a dynamic constant;
+  no prime test runs at runtime (`javap -c -p -cp build/classes demo.tools.Primes`).
+
+```sh
+bin/compote run -C examples/guava-indexed                       # commands: case, primes
+bin/compote run -C examples/guava-indexed -- case hello_world   # helloWorld
+```
+
+## rest-server
+
+A REST server on Helidon SE 4 (`io.helidon.webserver`, virtual threads, JPMS modules), `demo.rest`.
+
+- 34 libraries resolved from one `@Dependency`.
+- The HTTP services are `@Indexed`: `Server` registers every class of the index, found at compile
+  time.
+- The catalog is read from `src/main/resources/demo/rest/books.csv` and parsed by a `@Comptime`
+  method while the module is built: resources are copied before javac, so the computation can read
+  them. Two more `@Comptime` methods derive from it the JSON of the catalog and a `Map` of the books
+  by id. At runtime the server neither reads the file, nor parses CSV, nor builds the catalog's
+  JSON: each method loads a value built once.
+
+```sh
+bin/compote run -C examples/rest-server -- 8080
+curl localhost:8080/health          # ok
+curl localhost:8080/books           # the catalog, as JSON
+curl localhost:8080/books/2         # one book; an unknown id gives 404
+```

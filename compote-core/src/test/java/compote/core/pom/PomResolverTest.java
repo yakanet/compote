@@ -142,6 +142,50 @@ class PomResolverTest {
     }
 
     @Test
+    void leavesAnUnresolvedPropertyNothingReadsAsMavenDoes() {
+        repository.rawPom("org.example:bom:1", """
+                <project>
+                  <groupId>org.example</groupId><artifactId>bom</artifactId><version>1</version>
+                  <packaging>pom</packaging>
+                  <dependencyManagement><dependencies>
+                    <dependency><groupId>org.apache.maven</groupId><artifactId>maven-compat</artifactId><version>${maven.version}</version></dependency>
+                    <dependency><groupId>org.example</groupId><artifactId>lib</artifactId><version>${maven.version}</version></dependency>
+                  </dependencies></dependencyManagement>
+                </project>
+                """);
+        repository.rawPom("org.example:app:1", """
+                <project>
+                  <groupId>org.example</groupId><artifactId>app</artifactId><version>1</version>
+                  <dependencyManagement><dependencies>
+                    <dependency><groupId>org.example</groupId><artifactId>bom</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency>
+                  </dependencies></dependencyManagement>
+                  <dependencies>
+                    <dependency><groupId>org.example</groupId><artifactId>tool</artifactId><version>${tool.version}</version><scope>test</scope></dependency>
+                    <dependency><groupId>org.example</groupId><artifactId>lib</artifactId></dependency>
+                  </dependencies>
+                </project>
+                """);
+        repository.rawPom("org.example:quiet:1", """
+                <project>
+                  <groupId>org.example</groupId><artifactId>quiet</artifactId><version>1</version>
+                  <dependencyManagement><dependencies>
+                    <dependency><groupId>org.example</groupId><artifactId>bom</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency>
+                  </dependencies></dependencyManagement>
+                  <dependencies>
+                    <dependency><groupId>org.example</groupId><artifactId>tool</artifactId><version>${tool.version}</version><scope>test</scope></dependency>
+                  </dependencies>
+                </project>
+                """);
+
+        var failure = failure("org.example:app:1");
+
+        assertEquals(Map.of("org.example:tool", "${tool.version} test"), summary(effective("org.example:quiet:1")));
+        assertEquals("unresolved property ${maven.version}", failure.getMessage());
+        assertTrue(failure.location().file().endsWith("bom-1.pom"), failure.location().toString());
+        assertEquals(6, failure.location().line());
+    }
+
+    @Test
     void reportsUnresolvedPropertyAtItsLine() {
         repository.pom("org.example:app:1", dependencies(
                 "\n" + dependency("org.example:lib:${missing.version}", "") + "\n"));

@@ -16,9 +16,13 @@ import java.util.Set;
 public record EffectivePom(Coordinates coordinates, String packaging, List<Dependency> dependencies,
                            Map<String, Dependency> managed) {
 
+    /** The scopes whose dependencies the consumers of a POM depend on in turn. */
+    private static final Set<String> FOLLOWED_SCOPES = Set.of("compile", "runtime");
+
     /**
      * A dependency of the POM. Before dependency management is applied, {@code version} and
-     * {@code scope} may be {@code null}.
+     * {@code scope} may be {@code null}. A dependency that is not {@linkplain #isFollowed()
+     * followed} may keep a version {@code null} or with an unresolved property: nothing reads it.
      *
      * @param exclusions {@code group:artifact} patterns, either part possibly {@code *}
      * @param location   the {@code <dependency>} element
@@ -34,6 +38,11 @@ public record EffectivePom(Coordinates coordinates, String packaging, List<Depen
 
         private static final Set<String> JAR_TYPES =
                 Set.of("jar", "test-jar", "bundle", "ejb", "ejb-client", "maven-plugin", "java-source", "javadoc");
+
+        /** Whether the consumers of the POM depend on it in turn: compile or runtime scope, not optional. */
+        public boolean isFollowed() {
+            return !optional && FOLLOWED_SCOPES.contains(scope);
+        }
 
         /** Maven identifies managed dependencies by group, artifact, type and classifier. */
         String managementKey() {

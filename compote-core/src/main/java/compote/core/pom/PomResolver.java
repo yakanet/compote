@@ -168,7 +168,7 @@ public final class PomResolver {
         var classifier = valueOr(values.apply(written.classifier(), location), defaultClassifier(type));
         return new EffectivePom.Dependency(
                 new LibraryId(groupId, artifactId, classifier),
-                values.apply(written.version(), location),
+                values.lenient(written.version(), location),
                 type,
                 values.apply(written.scope(), location),
                 "true".equals(values.apply(written.optional(), location)),
@@ -197,25 +197,38 @@ public final class PomResolver {
         }
     }
 
+    /**
+     * Applies dependency management. Only a dependency consumers follow needs a version: an
+     * unresolved one fails there, at the POM line it comes from.
+     */
     private static EffectivePom.Dependency manage(EffectivePom.Dependency dependency, EffectivePom.Dependency management) {
         var version = dependency.version();
+        var versionLocation = dependency.location();
         var scope = dependency.scope();
         var exclusions = new ArrayList<String>(dependency.exclusions());
         if (management != null) {
-            version = valueOr(version, management.version());
+            if (valueOr(version, null) == null) {
+                version = management.version();
+                versionLocation = management.location();
+            }
             scope = valueOr(scope, management.scope());
             exclusions.addAll(management.exclusions());
         }
-        if (valueOr(version, null) == null) {
-            throw new ResolutionException("no version for " + dependency.id()
-                    + ", neither on the dependency nor in dependencyManagement", dependency.location());
-        }
-        checkVersion(version, dependency.location());
-        return new EffectivePom.Dependency(dependency.id(), version, dependency.type(), valueOr(scope, "compile"),
+        var managed = new EffectivePom.Dependency(dependency.id(), version, dependency.type(), valueOr(scope, "compile"),
                 dependency.optional(), List.copyOf(exclusions), dependency.location());
+        if (managed.isFollowed()) {
+            if (valueOr(version, null) == null) {
+                throw new ResolutionException("no version for " + dependency.id()
+                        + ", neither on the dependency nor in dependencyManagement", dependency.location());
+            }
+            checkVersion(version, versionLocation);
+        }
+        return managed;
     }
 
+    /** A version that is used: resolved, and of a form resolution supports. */
     static void checkVersion(String version, SourceLocation location) {
+        Interpolator.requireResolved(version, location);
         var reason = Coordinates.unsupportedVersion(version);
         if (reason.isPresent()) {
             throw new ResolutionException(reason.get(), location);
