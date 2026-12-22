@@ -19,6 +19,7 @@ import compote.core.resolve.DependencyResolver.Root;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -47,11 +48,12 @@ public record ModuleBuilder(DependencyResolver resolver, Set<String> projectModu
      * Builds the module declared by {@code config} in {@code layout}, after {@code upstream}, the
      * project modules it requires, directly or not. Their dependencies are resolved with the
      * module's own, in one graph: the module's declarations keep their version, and otherwise the
-     * highest version requested wins.
+     * highest version requested wins. The project modules it declares as extensions are taken
+     * from {@code builtSoFar}, the modules built before it, and loaded as they were compiled to run.
      *
      * @throws compote.core.BuildException with the file, line and cause of every error found
      */
-    public Built build(ProjectLayout layout, ModuleConfig config, List<Built> upstream) {
+    public Built build(ProjectLayout layout, ModuleConfig config, List<Built> upstream, Map<String, Built> builtSoFar) {
         var problems = new Problems();
         var roots = new ArrayList<Root>(roots(config.dependencies(), true));
         upstream.forEach(built -> roots.addAll(roots(built.config().dependencies(), false)));
@@ -62,6 +64,8 @@ public record ModuleBuilder(DependencyResolver resolver, Set<String> projectModu
         var shippedExtensions = Extensions.shippedActiveIn(config);
         var extensions = new ArrayList<>(shippedExtensions);
         extensions.addAll(Extensions.declared(config.extensions(), extensionArtifacts.artifacts(), problems));
+        extensions.addAll(Extensions.ofProjectModules(config.extensionModules(),
+                name -> builtSoFar.get(name).result().runtimeModulePath(), problems));
         var shipped = ShippedModule.withAnnotationsOf(shippedExtensions).stream()
                 .filter(module -> !projectModules.contains(module.name()))
                 .toList();

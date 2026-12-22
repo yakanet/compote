@@ -20,6 +20,7 @@ import compote.core.Compote;
 import compote.core.Problem;
 import compote.core.SourceLocation;
 import compote.core.config.ModuleConfig.Declaration;
+import compote.core.config.ModuleConfig.ModuleReference;
 import compote.core.config.ModuleConfig.MainClassName;
 import compote.core.config.ModuleConfig.Requirement;
 import compote.core.internal.Javac;
@@ -32,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -105,6 +107,7 @@ public final class ModuleInfoReader {
         private final CharSequence source;
         private final Map<Role, List<Declaration>> declarations = new EnumMap<>(Role.class);
         private final Map<LibraryId, SourceLocation> declared = new HashMap<>();
+        private final Map<String, ModuleReference> extensionModules = new LinkedHashMap<>();
         private final List<Problem> problems = new ArrayList<>();
         private MainClassName mainClass;
 
@@ -151,7 +154,8 @@ public final class ModuleInfoReader {
                 throw new BuildException(problems);
             }
             return new ModuleConfig(module.getName().toString(), locationOf(module), requires,
-                    declarations.get(Role.DEPENDENCY), declarations.get(Role.EXTENSION), Optional.ofNullable(mainClass));
+                    declarations.get(Role.DEPENDENCY), declarations.get(Role.EXTENSION), new ArrayList<>(extensionModules.values()),
+                    Optional.ofNullable(mainClass));
         }
 
         private void readMainClass(AnnotationTree annotation) {
@@ -179,9 +183,14 @@ public final class ModuleInfoReader {
                 return;
             }
             var location = locationOf(value);
+            var text = (String) value.getValue();
+            if (role == Role.EXTENSION && SourceVersion.isName(text)) {
+                declareExtensionModule(new ModuleReference(text, location));
+                return;
+            }
             Coordinates coordinates;
             try {
-                coordinates = Coordinates.parse((String) value.getValue());
+                coordinates = Coordinates.parse(text);
             } catch (IllegalArgumentException e) {
                 problems.add(Problem.error(location, e.getMessage()));
                 return;
@@ -206,6 +215,14 @@ public final class ModuleInfoReader {
                 return null;
             }
             return (LiteralTree) value;
+        }
+
+        private void declareExtensionModule(ModuleReference module) {
+            var previous = extensionModules.putIfAbsent(module.moduleName(), module);
+            if (previous != null) {
+                problems.add(Problem.error(module.location(),
+                        module.moduleName() + " is already declared on line " + previous.location().line()));
+            }
         }
 
         /** A library is declared once, whatever its role: two declarations would not say which version wins. */

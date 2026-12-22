@@ -8,8 +8,11 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Declares a Compote extension used to compile the annotated module, as the Maven coordinates
- * {@code group:artifact:version} of a module that provides {@link compote.api.spi.CompoteExtension}.
+ * Declares a Compote extension used to compile the annotated module: a module that provides
+ * {@link compote.api.spi.CompoteExtension}, named by its Maven coordinates
+ * {@code group:artifact:version}, or by its module name when it is a module of the same project.
+ * A module of the project is built first, then loaded with the module path it was compiled for:
+ * a project writes its own compile-time code in Java, without publishing it.
  *
  * <p>The extension and its dependencies are loaded into Compote, never put on the module path
  * of the project: the project declares the extension's annotations with {@link Dependency} and
@@ -24,7 +27,7 @@ import java.lang.annotation.Target;
 @Repeatable(Extension.List.class)
 public @interface Extension {
 
-    /** Maven coordinates, as {@code group:artifact:version}. */
+    /** Maven coordinates, as {@code group:artifact:version}, or the name of a module of the project. */
     String value();
 
     /** Container for repeated {@link Extension} annotations. */

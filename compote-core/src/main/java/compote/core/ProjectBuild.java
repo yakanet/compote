@@ -49,7 +49,8 @@ public record ProjectBuild(Path root, ResolverSettings settings) {
     /**
      * Compiles every module of the project, this directory or the modules below it (see
      * {@link ProjectLayout#modules()}), each after the project modules it requires, which it is
-     * compiled and run against.
+     * compiled and run against, and after those it declares as extensions, which run in javac
+     * while it compiles.
      *
      * @return the modules compiled, in build order
      * @throws BuildException with the file, line and cause of every error found
@@ -81,7 +82,7 @@ public record ProjectBuild(Path root, ResolverSettings settings) {
             var builder = new ModuleBuilder(new DependencyResolver(store), graph.modules().keySet());
             for (var config : ordered) {
                 var upstream = graph.upstream(config, ordered).stream().map(module -> built.get(module.name())).toList();
-                built.put(config.name(), builder.build(layoutOf.get(config.name()), config, upstream));
+                built.put(config.name(), builder.build(layoutOf.get(config.name()), config, upstream, built));
             }
         }
         return ordered.stream().map(config -> built.get(config.name()).result()).toList();

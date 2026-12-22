@@ -213,6 +213,7 @@ Choix à trancher :
 ### D15. Code comptime écrit dans le projet lui-même
 
 Pour aller au bout de la vision, un projet doit pouvoir contenir ses propres extensions comptime en Java, sans les publier. **Recommandé :** un module du projet déclaré comme extension par un autre (`@Extension` avec un nom de module au lieu de coordonnées Maven). Compote le compile en premier grâce à l'ordre multi-module (étape 6), puis le charge comme une extension externe (D6). Pas de script de build exécuté : on reste sur des extensions qui agissent sur la compilation. À faire après l'étape 6.
+Fait le 2026-12-22 (pendant l'absence de l'utilisateur, à revoir) : `@Extension("demo.ext")`, une valeur sans `:` qui est un nom de module, désigne un module du projet. `ModuleGraph` en fait une arête d'ordre de build (et de cycle), jamais de module path : le module d'extension n'atteint pas le module path de l'application. Il est chargé, comme une extension Maven, dans une couche fille de celle de Compote, depuis le module path d'exécution pour lequel il a été compilé (ses classes puis ses dépendances). Erreurs : module absent du projet, module qui ne fournit aucune `CompoteExtension`, cycle (un module qui se déclare lui-même, par exemple).
 
 ## 4. Points qui gêneraient la compilation incrémentale ou l'intégration IDE
 

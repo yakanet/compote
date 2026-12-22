@@ -11,7 +11,9 @@ import java.util.Optional;
  * @param location     where the module is declared
  * @param requires     the {@code requires} directives, in source order
  * @param dependencies the {@code @Dependency} declarations, in source order
- * @param extensions   the {@code @Extension} declarations, in source order
+ * @param extensions   the {@code @Extension} declarations of Maven coordinates, in source order
+ * @param extensionModules the {@code @Extension} declarations naming a module of the project,
+ *                     in source order
  * @param mainClass    the {@code @MainClass} declaration, if any
  */
 public record ModuleConfig(
@@ -20,12 +22,14 @@ public record ModuleConfig(
         List<Requirement> requires,
         List<Declaration> dependencies,
         List<Declaration> extensions,
+        List<ModuleReference> extensionModules,
         Optional<MainClassName> mainClass) {
 
     public ModuleConfig {
         requires = List.copyOf(requires);
         dependencies = List.copyOf(dependencies);
         extensions = List.copyOf(extensions);
+        extensionModules = List.copyOf(extensionModules);
     }
 
     /** The {@code requires} directive naming {@code moduleName}, if any. */
@@ -39,6 +43,10 @@ public record ModuleConfig(
 
     /** The class declared with {@code @MainClass}, by its binary name, and where. */
     public record MainClassName(String binaryName, SourceLocation location) {
+    }
+
+    /** A module of the project named by a declaration, such as {@code @Extension("demo.ext")}, and where. */
+    public record ModuleReference(String moduleName, SourceLocation location) {
     }
 
     /** Maven coordinates declared with {@code @Dependency} or {@code @Extension}, already checked. */
