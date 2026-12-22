@@ -16,16 +16,19 @@ import java.util.regex.Pattern;
  */
 record ProblemFilter(Project project, Path directory) implements Filter {
 
-    private static final Pattern LOCATION = Pattern.compile("(?<file>[^\\s:][^:]*\\.java):(?<line>\\d+): ");
+    private static final Pattern LOCATION = Pattern.compile(
+            "(?<file>[^\\s:][^:]*\\.java):(?<line>\\d+): (?<severity>error|warning|note): (?<message>.*)");
 
     /**
-     * The place a line of output starts with.
+     * A problem as Compote prints it: {@code <file>:<line>: <severity>: <message>}.
      *
-     * @param file as printed: relative to the project directory, or absolute
-     * @param line counted from 1
-     * @param end  where the place ends in the line, after the line number
+     * @param file     as printed: relative to the project directory, or absolute
+     * @param line     counted from 1
+     * @param end      where the place ends in the line, after the line number
+     * @param severity {@code error}, {@code warning} or {@code note}
+     * @param message  the first line of the message
      */
-    record Link(String file, int line, int end) {
+    record Link(String file, int line, int end, String severity, String message) {
     }
 
     static Optional<Link> link(String line) {
@@ -33,7 +36,8 @@ record ProblemFilter(Project project, Path directory) implements Filter {
         if (!matcher.lookingAt()) {
             return Optional.empty();
         }
-        return Optional.of(new Link(matcher.group("file"), Integer.parseInt(matcher.group("line")), matcher.end("line")));
+        return Optional.of(new Link(matcher.group("file"), Integer.parseInt(matcher.group("line")), matcher.end("line"),
+                matcher.group("severity"), matcher.group("message")));
     }
 
     @Override

@@ -17,6 +17,7 @@
     <postStartupActivity implementation="compote.intellij.ProjectDetection"/>
     <appStarter id="compote-sync" implementation="compote.intellij.HeadlessSync"/>
     <configurationType implementation="compote.intellij.CompoteRunConfigurationType"/>
+    <projectTaskRunner implementation="compote.intellij.CompoteBuildRunner"/>
     <runConfigurationProducer implementation="compote.intellij.CompoteRunConfigurationProducer" order="first"/>
     <projectConfigurable parentId="tools" id="compote.settings" displayName="Compote"
                          instance="compote.intellij.CompoteSettings"/>

@@ -67,6 +67,24 @@ class MainTest {
     }
 
     @Test
+    void compilesTheTestsWithoutRunningThem() throws IOException {
+        write("src/main/java/module-info.java", "module demo.app { }\n");
+        write("src/main/java/demo/Main.java", "package demo; public class Main { }\n");
+
+        var exit = run("compile", "--tests");
+
+        assertEquals(Main.OK, exit, err());
+        assertEquals("no tests: no module has src/test/java\n", out());
+        assertTrue(Files.isRegularFile(dir.resolve("build/classes/demo/Main.class")));
+    }
+
+    @Test
+    void rejectsTestsOutsideCompile() {
+        assertEquals(Main.USAGE_ERROR, run("run", "--tests"));
+        assertTrue(err().contains("--tests is only for compile"), err());
+    }
+
+    @Test
     void testsNothingWithoutTestSources() throws IOException {
         write("src/main/java/module-info.java", "module demo.app { }\n");
 

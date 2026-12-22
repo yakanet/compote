@@ -5,6 +5,7 @@ import compote.core.CompileResult;
 import compote.core.Compote;
 import compote.core.Problem;
 import compote.core.ProjectBuild;
+import compote.core.TestRun;
 import java.io.PrintStream;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -29,6 +30,7 @@ public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
 
             commands:
               compile          compile src/main/java into build/classes
+                               (--tests: also src/test/java into build/test-classes, without running them)
               package          compile, then write build/<module>.jar
               run              compile, then run the main class with the program arguments
               test             compile, then compile src/test/java into each module and run its tests
@@ -54,6 +56,7 @@ public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
         String command = null;
         var project = workingDirectory;
         String module = null;
+        var withTests = false;
         var options = beforeSeparator(List.of(args));
         var programArguments = afterSeparator(List.of(args));
         for (int i = 0; i < options.size(); i++) {
@@ -70,6 +73,7 @@ public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
                     i++;
                     project = workingDirectory.resolve(options.get(i));
                 }
+                case "--tests" -> withTests = true;
                 case "--module" -> {
                     if (i + 1 == options.size()) {
                         return usageError("missing module name after " + arg);
@@ -94,8 +98,14 @@ public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
         if (!programArguments.isEmpty() && !command.equals("run")) {
             return usageError("program arguments are only for run");
         }
+        if (withTests && !command.equals("compile")) {
+            return usageError("--tests is only for compile");
+        }
         var build = new ProjectBuild(project);
         var moduleName = module;
+        if (withTests) {
+            return building(() -> compileTests(build));
+        }
         return switch (command) {
             case "compile" -> building(() -> {
                 compileAll(build);
@@ -149,11 +159,7 @@ public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
 
     /** Runs the tests of every module that has some, each in a JVM of its own; fails if any fails. */
     private int test(ProjectBuild build) {
-        var runs = build.testAll();
-        if (runs.isEmpty()) {
-            out.println("no tests: no module has src/test/java");
-            return OK;
-        }
+        var runs = testRuns(build);
         var failed = new ArrayList<String>();
         for (var run : runs) {
             out.printf("testing %s%n", run.moduleName());
@@ -167,6 +173,21 @@ public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
             return BUILD_FAILED;
         }
         return OK;
+    }
+
+    /** Compiles every module and its tests, as IDEs ask before running tests, without running them. */
+    private int compileTests(ProjectBuild build) {
+        testRuns(build).forEach(run -> out.printf("compiled the tests of %s%n", run.moduleName()));
+        return OK;
+    }
+
+    /** Builds every module and its tests, and says so when no module has any. */
+    private List<TestRun> testRuns(ProjectBuild build) {
+        var runs = build.testAll();
+        if (runs.isEmpty()) {
+            out.println("no tests: no module has src/test/java");
+        }
+        return runs;
     }
 
     /** Compiles every module of the project, reporting each one. */

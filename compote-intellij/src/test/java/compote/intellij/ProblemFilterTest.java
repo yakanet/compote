@@ -13,7 +13,7 @@ class ProblemFilterTest {
 
         var link = ProblemFilter.link(line).orElseThrow();
 
-        assertEquals(new ProblemFilter.Link("src/main/java/demo/App.java", 12, 30), link);
+        assertEquals(new ProblemFilter.Link("src/main/java/demo/App.java", 12, 30, "error", "cannot find symbol"), link);
         assertEquals("src/main/java/demo/App.java:12", line.substring(0, link.end()));
     }
 
@@ -23,6 +23,8 @@ class ProblemFilterTest {
 
         assertEquals("/work/app/module-info.java", link.file());
         assertEquals(3, link.line());
+        assertEquals("warning", link.severity());
+        assertEquals("unused", link.message());
     }
 
     @Test

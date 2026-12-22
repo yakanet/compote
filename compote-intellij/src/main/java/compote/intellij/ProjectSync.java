@@ -44,6 +44,13 @@ final class ProjectSync {
     /** Per module, the hash of the model it was last configured from. */
     private static final String HASH_KEY = "compote.module.";
 
+    /**
+     * The version of the way {@link #configure} maps a module, part of each module's hash: a
+     * plugin that maps differently rewrites modules whose model did not change. Raise it with
+     * any change to configure.
+     */
+    private static final int MAPPING = 2;
+
     private ProjectSync() {
     }
 
@@ -60,7 +67,7 @@ final class ProjectSync {
         var changed = new ArrayList<ModifiableRootModel>();
         var hashes = new HashMap<String, String>();
         for (var module : model.modules()) {
-            var hash = String.valueOf(module.hashCode());
+            var hash = MAPPING + ":" + module.hashCode();
             if (created.contains(module.name()) || !hash.equals(properties.getValue(HASH_KEY + module.name()))) {
                 var root = ModuleRootManager.getInstance(modules.get(module.name())).getModifiableModel();
                 configure(root, module, modules);
@@ -138,10 +145,9 @@ final class ProjectSync {
 
         var output = root.getModuleExtension(CompilerModuleExtension.class);
         output.inheritCompilerOutputPath(false);
-        // Apart from Compote's classes: IntelliJ compiles the stubs of generated classes, not the classes.
-        var ideaOutput = Path.of(module.buildDir(), "idea");
-        output.setCompilerOutputPath(url(ideaOutput.resolve("classes").toString()));
-        output.setCompilerOutputPathForTests(url(ideaOutput.resolve("test-classes").toString()));
+        // Compote's own: IntelliJ's Build runs Compote (CompoteBuildRunner), so that its run configurations run what Compote built.
+        output.setCompilerOutputPath(url(module.classes()));
+        output.setCompilerOutputPathForTests(url(module.testClasses()));
 
         dependOn(root, module.projectModules(), modules, DependencyScope.COMPILE);
         dependOn(root, module.testProjectModules(), modules, DependencyScope.TEST);

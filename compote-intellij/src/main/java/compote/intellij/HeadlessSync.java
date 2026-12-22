@@ -4,6 +4,8 @@ import com.intellij.configurationStore.StoreUtil;
 import com.intellij.execution.RunManager;
 import com.intellij.execution.actions.ConfigurationContext;
 import com.intellij.ide.impl.ProjectUtil;
+import com.intellij.ide.trustedProjects.TrustedProjects;
+import com.intellij.ide.util.PropertiesComponent;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ApplicationStarter;
 import com.intellij.openapi.application.ReadAction;
@@ -25,12 +27,16 @@ import com.intellij.openapi.vfs.LocalFileSystem;
 import com.intellij.openapi.vfs.VfsUtilCore;
 import com.intellij.psi.PsiJavaFile;
 import com.intellij.psi.PsiManager;
+import com.intellij.task.ProjectTaskManager;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import org.jetbrains.concurrency.Promise;
 
 /**
  * {@code idea compote-sync <project> <compote launcher>}: syncs a project without a window, saves
@@ -59,10 +65,14 @@ public final class HeadlessSync implements ApplicationStarter {
             var command = new CompoteCommand(Path.of(args.get(2)), System.getenv("JAVA_HOME"));
             var model = command.model(directory, new EmptyProgressIndicator());
             CompoteSync.refresh(model);
+            // Without a window, nobody answers IntelliJ's "Trust this project?" dialog, which would wait forever.
+            TrustedProjects.setProjectTrusted(directory, true);
             var project = ProjectUtil.openOrImport(directory, null, false);
             var application = ApplicationManager.getApplication();
             application.invokeAndWait(() -> {
                 useJdk(project, command.javaHome());
+                // The launcher of the project from now on, for IntelliJ's Build too.
+                Launcher.choose(PropertiesComponent.getInstance(project), command.executable().toString());
                 ProjectSync.apply(project, model);
                 CompoteRunConfigurationType.addDefaults(project);
                 CompoteProjectAware.track(project);
@@ -72,6 +82,7 @@ public final class HeadlessSync implements ApplicationStarter {
             describe(project, model).forEach(System.out::println);
             DumbService.getInstance(project).waitForSmartMode();
             application.invokeAndWait(() -> runsFromContext(project, model).forEach(System.out::println));
+            System.out.println(build(project));
             application.invokeAndWait(() -> ProjectManager.getInstance().closeAndDispose(project));
         } catch (Throwable e) {
             e.printStackTrace();
@@ -124,6 +135,14 @@ public final class HeadlessSync implements ApplicationStarter {
         new CompoteProjectAware(project).getSettingsFiles().forEach(file -> lines.add("watched " + file));
         model.problems().forEach(problem -> lines.add("problem: " + problem.text()));
         return lines;
+    }
+
+    /** IntelliJ's Build Project, which Compote modules delegate to Compote (CompoteBuildRunner). */
+    private static String build(Project project) throws Exception {
+        var promise = new AtomicReference<Promise<ProjectTaskManager.Result>>();
+        ApplicationManager.getApplication().invokeAndWait(() -> promise.set(ProjectTaskManager.getInstance(project).buildAllModules()));
+        var result = promise.get().blockingGet(5, TimeUnit.MINUTES);
+        return "build: errors " + result.hasErrors() + ", aborted " + result.isAborted();
     }
 
     /** Makes {@code javaHome}, Compote's JDK, the SDK of a project that has none, as a sandbox IDE's projects. */
