@@ -116,6 +116,143 @@ class ComptimeTest {
     }
 
     @Test
+    void embedsCollectionsRecordsAndArraysBeyondTheCodeLimit() {
+        var project = new TestProject(dir).moduleInfo(MODULE_INFO).file("src/main/java/demo/Data.java", """
+                package demo;
+
+                import compote.api.Comptime;
+                import java.util.ArrayList;
+                import java.util.Arrays;
+                import java.util.EnumSet;
+                import java.util.HashMap;
+                import java.util.List;
+                import java.util.Map;
+                import java.util.Set;
+                import java.util.TreeMap;
+                import java.util.TreeSet;
+                import java.util.function.Supplier;
+
+                public class Data {
+                    public record Point(int x, int y, String label) {
+                    }
+
+                    record Shape(String name, List<Point> points, int[] weights) {
+                    }
+
+                    enum Kind { A, B, C }
+
+                    @Comptime
+                    static List<String> names() {
+                        return new ArrayList<>(List.of("b", "a"));
+                    }
+
+                    @Comptime
+                    static Set<Kind> kinds() {
+                        return EnumSet.of(Kind.C, Kind.A);
+                    }
+
+                    @Comptime
+                    static Map<String, Integer> sizes() {
+                        var sizes = new HashMap<String, Integer>();
+                        sizes.put("two", 2);
+                        sizes.put("one", 1);
+                        return sizes;
+                    }
+
+                    @Comptime
+                    static Shape shape() {
+                        return new Shape("tri", List.of(new Point(0, 0, "o"), new Point(1, 2, null)), new int[] {3, 4});
+                    }
+
+                    @Comptime
+                    static int[] big() {
+                        var table = new int[100_000];
+                        for (var i = 0; i < table.length; i++) {
+                            table[i] = i * 7;
+                        }
+                        return table;
+                    }
+
+                    @Comptime
+                    static final Supplier<double[]> RATIOS = () -> new double[] {0.5, -1.25};
+
+                    public static void main(String[] args) {
+                        System.out.println(names() + " " + (names() == names()) + " " + immutable(names()));
+                        System.out.println(new TreeSet<>(kinds()) + " " + new TreeMap<>(sizes()));
+                        System.out.println(shape().name() + " " + shape().points() + " " + Arrays.toString(shape().weights())
+                                + " " + (shape() == shape()));
+                        System.out.println(big().length + " " + big()[99_999] + " " + (big() == big()) + " "
+                                + Arrays.toString(RATIOS.get()));
+                    }
+
+                    private static boolean immutable(List<String> list) {
+                        try {
+                            list.add("c");
+                            return false;
+                        } catch (UnsupportedOperationException e) {
+                            return true;
+                        }
+                    }
+                }
+                """);
+
+        var result = new ProjectBuild(project.root()).compile();
+
+        assertEquals(List.of(), result.problems());
+        assertEquals("""
+                [b, a] true true
+                [A, C] {one=1, two=2}
+                tri [Point[x=0, y=0, label=o], Point[x=1, y=2, label=null]] [3, 4] true
+                100000 699993 true [0.5, -1.25]""", TestJava.run(result.runtimeModulePath(), "demo.app/demo.Data"));
+    }
+
+    @Test
+    void rejectsValuesTheClassCannotEmbed() {
+        var project = new TestProject(dir).moduleInfo(MODULE_INFO)
+                .file("src/main/java/demo/hidden/Other.java", """
+                        package demo.hidden;
+
+                        public class Other {
+                            private static class Secret {
+                            }
+
+                            public static Class<?> secret() {
+                                return Secret.class;
+                            }
+                        }
+                        """)
+                .file("src/main/java/demo/Holder.java", """
+                        package demo;
+
+                        import compote.api.Comptime;
+                        import demo.hidden.Other;
+
+                        public class Holder {
+                            @Comptime
+                            static Class<?> hidden() {
+                                return Other.secret();
+                            }
+
+                            @Comptime
+                            static String[] huge() {
+                                var words = new String[30_000];
+                                java.util.Arrays.fill(words, "word");
+                                return words;
+                            }
+                        }
+                        """);
+
+        var failure = assertThrows(BuildException.class, () -> new ProjectBuild(project.root()).compile());
+
+        var problems = failure.problems().stream().filter(Problem::isError).toList();
+        assertEquals(List.of(8L, 13L), problems.stream().map(problem -> problem.location().line()).toList());
+        assertEquals("cannot embed a value of demo.hidden.Other$Secret, which demo.Holder cannot access",
+                problems.get(0).message());
+        assertTrue(problems.get(1).message().startsWith("cannot embed @Comptime values in demo.Holder: "),
+                problems.get(1).message());
+    }
+
+    @Test
     void javacAloneLeavesTheComputationAtRuntime() throws IOException {
         var jar = dir.resolve("demo.jar");
         Files.write(jar, TestJava.moduleJar(dir.resolve("javac"), List.of(ShippedModule.api().location()),
@@ -140,7 +277,6 @@ class ComptimeTest {
                 package demo;
 
                 import compote.api.Comptime;
-                import java.util.List;
                 import java.util.function.Supplier;
 
                 public class Bad {
@@ -155,8 +291,8 @@ class ComptimeTest {
                     }
 
                     @Comptime
-                    static List<String> unsupported() {
-                        return List.of();
+                    static Object unsupported() {
+                        return "x";
                     }
 
                     @Comptime
@@ -177,12 +313,13 @@ class ComptimeTest {
         var failure = assertThrows(BuildException.class, () -> new ProjectBuild(project.root()).compile());
 
         var errors = failure.problems().stream().filter(Problem::isError).filter(problem -> problem.location() != null).toList();
-        assertEquals(List.of(9L, 14L, 19L, 24L, 27L, 30L), errors.stream().map(problem -> problem.location().line()).toList());
+        assertEquals(List.of(8L, 13L, 18L, 23L, 26L, 29L), errors.stream().map(problem -> problem.location().line()).toList());
         assertEquals(List.of(
                         "@Comptime methods must be static",
                         "@Comptime methods must have no parameters",
-                        "@Comptime values must be primitives, their boxes, String, Class, enum constants or arrays of those,"
-                                + " found: java.util.List<java.lang.String>",
+                        "@Comptime values must be primitives, their boxes, String, Class, enum constants, records of those,"
+                                + " or arrays, Lists, Sets and Maps of those (set elements and map keys: boxes, String, Class or"
+                                + " enum constants), found: java.lang.Object",
                         "@Comptime fields must be static final",
                         "@Comptime fields must be of type java.util.function.Supplier<T>, found: java.lang.Runnable",
                         "@Comptime fields must be initialized by a lambda, a method reference or an anonymous class"),
@@ -208,7 +345,7 @@ class ComptimeTest {
                 .problems().getFirst();
 
         assertEquals(dir.resolve("src/main/java/demo/Broken.java"), problem.location().file());
-        assertEquals(8, problem.location().line());
+        assertEquals(7, problem.location().line());
         assertEquals("@Comptime value failed: java.lang.IllegalStateException: boom", problem.message());
     }
 }

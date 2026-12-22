@@ -24,8 +24,15 @@ import java.lang.annotation.Target;
  * alone, without Compote, the code stays correct and computes the value at each call.
  *
  * <p>Supported values: primitives and their boxes, {@code String}, {@code Class}, enum constants,
- * and arrays of those. The computation runs in a separate JVM, with the module's runtime module
- * path, and must be deterministic for builds to be reproducible.
+ * records of those, and arrays, {@code List}s, {@code Set}s and {@code Map}s of those; set
+ * elements and map keys are boxes, {@code String}, {@code Class} or enum constants. Collections
+ * are embedded as immutable ones ({@code List.of}, {@code Set.of}, {@code Map.ofEntries}), which
+ * reject {@code null}. The class declaring the value must be able to access every class it holds,
+ * as its own code would. Primitive arrays may be of any size; {@code boolean} and reference
+ * arrays are bound by the 64 KiB of code a method may hold.
+ *
+ * <p>The computation runs in a separate JVM, with the module's runtime module path, and must be
+ * deterministic for builds to be reproducible.
  */
 @Documented
 @Retention(RetentionPolicy.CLASS)

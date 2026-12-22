@@ -20,29 +20,39 @@ import java.lang.constant.DirectMethodHandleDesc;
 import java.lang.constant.DynamicConstantDesc;
 import java.lang.constant.MethodHandleDesc;
 import java.lang.constant.MethodTypeDesc;
+import java.lang.invoke.MethodType;
 import java.lang.reflect.Array;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
  * Rewrites one class: each swapped method returns its value, {@code @Comptime} annotations are
- * removed, and every array value gets a private bootstrap method building it once, loaded through
- * a dynamic constant so that each call returns the same instance.
+ * removed, and every value built from parts (array, collection, record) gets a private bootstrap
+ * method building it once, loaded through a dynamic constant so that each call returns the same
+ * instance.
  */
 final class Rewriter {
 
     private static final MethodTypeDesc BOOTSTRAP_TYPE = MethodTypeDesc.of(ConstantDescs.CD_Object,
             ConstantDescs.CD_MethodHandles_Lookup, ConstantDescs.CD_String, ConstantDescs.CD_Class);
-    private static final Map<Class<?>, Class<?>> BOXES = Map.of(
-            Boolean.class, boolean.class, Byte.class, byte.class, Short.class, short.class, Character.class, char.class,
-            Integer.class, int.class, Long.class, long.class, Float.class, float.class, Double.class, double.class);
+    private static final ClassDesc LIST = ClassDesc.of("java.util.List");
+    private static final ClassDesc SET = ClassDesc.of("java.util.Set");
+    private static final ClassDesc MAP = ClassDesc.of("java.util.Map");
+    private static final ClassDesc ENTRY = ClassDesc.of("java.util.Map$Entry");
+    private static final ClassDesc OBJECTS = ConstantDescs.CD_Object.arrayType();
+    private static final ClassDesc BYTES = ConstantDescs.CD_byte.arrayType();
+    private static final ClassDesc BYTE_BUFFER = ClassDesc.of("java.nio.ByteBuffer");
+    private static final ClassDesc CHAR_SEQUENCE = ClassDesc.of("java.lang.CharSequence");
 
-    /** An array value and the bootstrap method that builds it. */
-    private record Bootstrap(String name, Object array) {
+    /** A value built from parts and the bootstrap method that builds it. */
+    private record Bootstrap(String name, Object value) {
     }
 
     private final ClassDesc host;
@@ -61,7 +71,7 @@ final class Rewriter {
             for (var bootstrap : rewriter.bootstraps) {
                 builder.withMethodBody(bootstrap.name(), BOOTSTRAP_TYPE,
                         ClassFile.ACC_PRIVATE | ClassFile.ACC_STATIC | ClassFile.ACC_SYNTHETIC,
-                        code -> rewriter.newArray(code, bootstrap.array()).areturn());
+                        code -> rewriter.build(code, bootstrap.value()).areturn());
             }
         })));
     }
@@ -106,7 +116,7 @@ final class Rewriter {
         var returnType = MethodTypeDesc.ofDescriptor(swap.target().descriptor()).returnType();
         var kind = TypeKind.from(returnType);
         if (kind == TypeKind.REFERENCE) {
-            loadReference(code, swap.value());
+            load(code, swap.value());
         } else {
             code.loadConstant(primitive(swap.value()));
         }
@@ -129,54 +139,166 @@ final class Rewriter {
         };
     }
 
-    private CodeBuilder loadReference(CodeBuilder code, Object value) {
+    /**
+     * Loads a returned value: scalars directly, anything built from parts through a dynamic
+     * constant, resolved once, so that every call returns the same instance.
+     */
+    private void load(CodeBuilder code, Object value) {
+        if (isScalar(value)) {
+            loadScalar(code, value);
+            return;
+        }
+        var name = "comptime$" + bootstraps.size();
+        bootstraps.add(new Bootstrap(name, value));
+        var bootstrap = MethodHandleDesc.ofMethod(DirectMethodHandleDesc.Kind.STATIC, host, name, BOOTSTRAP_TYPE);
+        code.ldc(DynamicConstantDesc.ofNamed(bootstrap, ConstantDescs.DEFAULT_NAME, constantType(value)));
+    }
+
+    private static boolean isScalar(Object value) {
+        return value == null || SupportedValues.isScalar(value);
+    }
+
+    private void loadScalar(CodeBuilder code, Object value) {
         switch (value) {
             case null -> code.aconst_null();
             case String text -> code.ldc(text);
             case Class<?> type -> code.loadConstant(describe(type));
             case Enum<?> constant -> code.loadConstant(constant.describeConstable().orElseThrow());
-            case Object box when BOXES.containsKey(box.getClass()) -> {
-                var boxType = describe(box.getClass());
-                code.loadConstant(primitive(box)).invokestatic(boxType, "valueOf",
-                        MethodTypeDesc.of(boxType, describe(BOXES.get(box.getClass()))));
+            default -> {
+                var box = value.getClass();
+                var primitiveType = MethodType.methodType(box).unwrap().returnType();
+                code.loadConstant(primitive(value)).invokestatic(describe(box), "valueOf",
+                        MethodTypeDesc.of(describe(box), describe(primitiveType)));
             }
-            case Object array when array.getClass().isArray() -> code.ldc(arrayConstant(array));
-            default -> throw new IllegalStateException("checked by SupportedValues: " + value.getClass().getName());
+        }
+    }
+
+    /** The type the dynamic constant declares: the interface for collections, as the factories promise no more. */
+    private static ClassDesc constantType(Object value) {
+        return switch (value) {
+            case List<?> list -> LIST;
+            case Set<?> set -> SET;
+            case Map<?, ?> map -> MAP;
+            default -> describe(value.getClass());
+        };
+    }
+
+    /** Builds {@code value} on the stack; parts are built in place, not through constants of their own. */
+    private CodeBuilder build(CodeBuilder code, Object value) {
+        switch (value) {
+            case null -> code.aconst_null();
+            case Object scalar when isScalar(scalar) -> loadScalar(code, scalar);
+            case Record record -> {
+                var type = describe(record.getClass());
+                var components = record.getClass().getRecordComponents();
+                var values = SupportedValues.components(record);
+                code.new_(type).dup();
+                for (var index = 0; index < components.length; index++) {
+                    buildElement(code, components[index].getType(), values.get(index));
+                }
+                var parameters = Arrays.stream(components).map(component -> describe(component.getType())).toList();
+                code.invokespecial(type, ConstantDescs.INIT_NAME, MethodTypeDesc.of(ConstantDescs.CD_void, parameters));
+            }
+            case List<?> list -> buildObjects(code, list).invokestatic(LIST, "of", MethodTypeDesc.of(LIST, OBJECTS), true);
+            case Set<?> set -> buildObjects(code, SupportedValues.canonicalOrder(set))
+                    .invokestatic(SET, "of", MethodTypeDesc.of(SET, OBJECTS), true);
+            case Map<?, ?> map -> buildEntries(code, map)
+                    .invokestatic(MAP, "ofEntries", MethodTypeDesc.of(MAP, ENTRY.arrayType()), true);
+            default -> buildArray(code, value);
         }
         return code;
     }
 
-    private DynamicConstantDesc<Object> arrayConstant(Object array) {
-        var name = "comptime$" + bootstraps.size();
-        bootstraps.add(new Bootstrap(name, array));
-        MethodHandleDesc bootstrap = MethodHandleDesc.ofMethod(DirectMethodHandleDesc.Kind.STATIC, host, name, BOOTSTRAP_TYPE);
-        return DynamicConstantDesc.ofNamed((DirectMethodHandleDesc) bootstrap, ConstantDescs.DEFAULT_NAME,
-                describe(array.getClass()));
+    private CodeBuilder buildObjects(CodeBuilder code, Collection<?> elements) {
+        code.loadConstant(elements.size()).anewarray(ConstantDescs.CD_Object);
+        var index = 0;
+        for (var element : elements) {
+            code.dup().loadConstant(index++);
+            build(code, element).aastore();
+        }
+        return code;
     }
 
-    /** Builds {@code array} on the stack, element by element. */
-    private CodeBuilder newArray(CodeBuilder code, Object array) {
+    private CodeBuilder buildEntries(CodeBuilder code, Map<?, ?> map) {
+        var keys = SupportedValues.canonicalOrder(map.keySet());
+        code.loadConstant(keys.size()).anewarray(ENTRY);
+        for (var index = 0; index < keys.size(); index++) {
+            code.dup().loadConstant(index);
+            build(code, keys.get(index));
+            build(code, map.get(keys.get(index)));
+            code.invokestatic(MAP, "entry", MethodTypeDesc.of(ENTRY, ConstantDescs.CD_Object, ConstantDescs.CD_Object), true)
+                    .aastore();
+        }
+        return code;
+    }
+
+    /** Builds a part declared of {@code type}: a primitive is a constant, without a box. */
+    private void buildElement(CodeBuilder code, Class<?> type, Object value) {
+        if (type.isPrimitive()) {
+            code.loadConstant(primitive(value));
+        } else {
+            build(code, value);
+        }
+    }
+
+    /**
+     * Builds an array. A primitive array other than {@code boolean[]} is decoded from string
+     * constants, so that its size is not bound by the 64 KiB of code a method may hold.
+     */
+    private CodeBuilder buildArray(CodeBuilder code, Object array) {
         var component = array.getClass().getComponentType();
         var length = Array.getLength(array);
-        code.loadConstant(length);
+        if (component.isPrimitive() && component != boolean.class) {
+            return decodeArray(code, array, component, length);
+        }
         var kind = TypeKind.from(describe(component));
+        code.loadConstant(length);
         if (kind == TypeKind.REFERENCE) {
             code.anewarray(describe(component));
         } else {
             code.newarray(kind);
         }
         for (var index = 0; index < length; index++) {
-            var element = Array.get(array, index);
             code.dup().loadConstant(index);
-            if (kind == TypeKind.REFERENCE && element != null && element.getClass().isArray()) {
-                newArray(code, element);
-            } else if (kind == TypeKind.REFERENCE) {
-                loadReference(code, element);
-            } else {
-                code.loadConstant(primitive(element));
-            }
+            buildElement(code, component, Array.get(array, index));
             code.arrayStore(kind);
         }
+        return code;
+    }
+
+    /**
+     * {@code new T[length]} filled from the big-endian bytes of {@code array}, held by string
+     * constants of one char per byte, joined:
+     * {@code ByteBuffer.wrap(String.join("", chunks).getBytes(ISO_8859_1)).asTBuffer().get(result)}.
+     */
+    private CodeBuilder decodeArray(CodeBuilder code, Object array, Class<?> component, int length) {
+        var chunks = PrimitiveArrays.latin1Chunks(PrimitiveArrays.bytes(array));
+        if (chunks.size() == 1) {
+            code.ldc(chunks.getFirst());
+        } else {
+            code.ldc("").loadConstant(chunks.size()).anewarray(CHAR_SEQUENCE);
+            for (var index = 0; index < chunks.size(); index++) {
+                code.dup().loadConstant(index).ldc(chunks.get(index)).aastore();
+            }
+            code.invokestatic(ConstantDescs.CD_String, "join",
+                    MethodTypeDesc.of(ConstantDescs.CD_String, CHAR_SEQUENCE, CHAR_SEQUENCE.arrayType()));
+        }
+        var charset = ClassDesc.of("java.nio.charset.Charset");
+        code.getstatic(ClassDesc.of("java.nio.charset.StandardCharsets"), "ISO_8859_1", charset)
+                .invokevirtual(ConstantDescs.CD_String, "getBytes", MethodTypeDesc.of(BYTES, charset));
+        if (component == byte.class) {
+            return code;
+        }
+        var bufferName = PrimitiveArrays.bufferName(component);
+        var bufferType = ClassDesc.of("java.nio." + bufferName);
+        var arrayType = describe(array.getClass());
+        code.invokestatic(BYTE_BUFFER, "wrap", MethodTypeDesc.of(BYTE_BUFFER, BYTES))
+                .invokevirtual(BYTE_BUFFER, "as" + bufferName, MethodTypeDesc.of(bufferType))
+                .loadConstant(length)
+                .newarray(TypeKind.from(describe(component)))
+                .dup_x1()
+                .invokevirtual(bufferType, "get", MethodTypeDesc.of(bufferType, arrayType))
+                .pop();
         return code;
     }
 

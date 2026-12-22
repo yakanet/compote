@@ -13,7 +13,6 @@ import java.lang.classfile.Opcode;
 import java.lang.classfile.instruction.FieldInstruction;
 import java.lang.classfile.instruction.InvokeDynamicInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
-import java.lang.classfile.instruction.LineNumber;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.DirectMethodHandleDesc;
 import java.lang.invoke.LambdaMetafactory;
@@ -36,8 +35,9 @@ import java.util.function.Supplier;
  *
  * <p>Arguments: the classes directory, the module name, the report file, then the binary names
  * of the classes holding {@code @Comptime} members. The evaluator runs from the class path; the
- * packages of those classes are opened to it. Each problem is a report line
- * {@code source path TAB line TAB message}; the exit code is 0 unless the evaluator itself fails.
+ * packages of the module are opened to it. Each problem is a report line
+ * {@code holder TAB member TAB message}, located by Compote from the member's declaration; the exit
+ * code is 0 unless the evaluator itself fails.
  */
 public final class Evaluator {
 
@@ -72,7 +72,7 @@ public final class Evaluator {
             if (isComptime(method)) {
                 var name = method.methodName().stringValue();
                 var target = new Swap.Target(binaryName, name, method.methodType().stringValue());
-                evaluate(new Where(model, firstLine(method)), name, target, () -> invoke(type, method));
+                evaluate(new Member(binaryName, name), target, () -> invoke(type, method));
             }
         }
         for (var field : model.fields()) {
@@ -84,12 +84,11 @@ public final class Evaluator {
 
     private void evaluateField(ClassModel model, Class<?> type, FieldModel field) {
         var name = field.fieldName().stringValue();
-        var initialization = initialization(model, name);
-        var where = new Where(model, initialization.line());
-        initialization.implementation().ifPresentOrElse(
-                target -> evaluate(where, name, target, () -> supplier(type, name).get()),
-                () -> problem(where, "@Comptime field " + name + " is not initialized by a lambda, a reference to a static"
-                        + " method without parameters, or an anonymous class of this module"));
+        var member = new Member(type.getName(), name);
+        implementation(model, name).ifPresentOrElse(
+                target -> evaluate(member, target, () -> supplier(type, name).get()),
+                () -> problem(member, "@Comptime field " + name + " is not initialized by a lambda, a reference to a"
+                        + " static method without parameters, or an anonymous class of this module"));
     }
 
     private interface Computation {
@@ -100,7 +99,7 @@ public final class Evaluator {
      * Computes the value of {@code target} once: a field referring to a {@code @Comptime} method
      * evaluated already has the same body, so the same value.
      */
-    private void evaluate(Where where, String member, Swap.Target target, Computation computation) {
+    private void evaluate(Member member, Swap.Target target, Computation computation) {
         if (swaps.containsKey(target)) {
             return;
         }
@@ -109,61 +108,71 @@ public final class Evaluator {
             value = computation.compute();
         } catch (Throwable failure) {
             var cause = rootCause(failure);
-            problem(where, "@Comptime " + member + " failed: " + cause.getClass().getName() + ": " + cause.getMessage());
+            problem(member, "@Comptime " + member.name() + " failed: " + cause.getClass().getName() + ": " + cause.getMessage());
             return;
         }
-        SupportedValues.problemWith(value).ifPresentOrElse(
-                problem -> problem(where, problem),
-                () -> swaps.put(target, new Swap(target, value, where)));
+        SupportedValues.problemWith(value, hostLookup(target.owner())).ifPresentOrElse(
+                problem -> problem(member, problem),
+                () -> swaps.put(target, new Swap(target, value, member)));
     }
 
     private void rewrite() throws IOException {
         var byOwner = new LinkedHashMap<String, List<Swap>>();
         swaps.values().forEach(swap -> byOwner.computeIfAbsent(swap.target().owner(), owner -> new ArrayList<>()).add(swap));
         for (var entry : byOwner.entrySet()) {
-            var where = entry.getValue().getFirst().where();
+            var owner = entry.getKey();
             try {
-                var bytes = Rewriter.rewrite(model(entry.getKey()), entry.getValue());
+                var bytes = Rewriter.rewrite(model(owner), entry.getValue());
                 var errors = ClassFile.of().verify(bytes);
                 if (errors.isEmpty()) {
-                    Files.write(classFile(entry.getKey()), bytes);
+                    Files.write(classFile(owner), bytes);
                 } else {
-                    problem(where, "embedding @Comptime values in " + entry.getKey() + " gives invalid bytecode: "
-                            + errors.getFirst().getMessage());
+                    problem(entry.getValue().getFirst().member(), "embedding @Comptime values in " + owner
+                            + " gives invalid bytecode: " + errors.getFirst().getMessage());
                 }
             } catch (IllegalArgumentException e) {
-                problem(where, "cannot embed @Comptime values in " + entry.getKey() + ": " + e.getMessage());
+                reportUnwritable(owner, entry.getValue(), e);
             }
         }
     }
 
     /**
-     * How a {@code @Comptime} field is initialized in {@code <clinit>}.
-     *
-     * @param implementation the method computing the supplied value, when the form is supported
-     * @param line           the line of the initialization, or 0
+     * The class cannot be written: rewrite each value alone to name the members at fault, or, when
+     * each fits alone, report the whole class on its first member.
      */
-    private record Initialization(Optional<Swap.Target> implementation, int line) {
+    private void reportUnwritable(String owner, List<Swap> swaps, IllegalArgumentException failure) {
+        var reported = false;
+        for (var swap : swaps) {
+            try {
+                Rewriter.rewrite(model(owner), List.of(swap));
+            } catch (IllegalArgumentException e) {
+                problem(swap.member(), "cannot embed @Comptime values in " + owner + ": " + e.getMessage());
+                reported = true;
+            }
+        }
+        if (!reported) {
+            problem(swaps.getFirst().member(), "cannot embed all the @Comptime values of " + owner + " together: "
+                    + failure.getMessage());
+        }
     }
 
-    private Initialization initialization(ClassModel model, String field) {
+    /** The method computing the value of {@code field}, from the instruction building its {@code Supplier}. */
+    private Optional<Swap.Target> implementation(ClassModel model, String field) {
         var initializer = model.methods().stream()
                 .filter(method -> method.methodName().equalsString(ConstantDescs.CLASS_INIT_NAME))
                 .findFirst()
                 .flatMap(MethodModel::code);
-        var line = 0;
         Instruction previous = null;
         for (var element : initializer.stream().flatMap(code -> code.elementStream()).toList()) {
-            if (element instanceof LineNumber number) {
-                line = number.line();
-            } else if (element instanceof FieldInstruction store && store.opcode() == Opcode.PUTSTATIC
+            if (element instanceof FieldInstruction store && store.opcode() == Opcode.PUTSTATIC
                     && store.owner().equals(model.thisClass()) && store.name().equalsString(field)) {
-                return new Initialization(implementationOf(previous), line);
-            } else if (element instanceof Instruction instruction) {
+                return implementationOf(previous);
+            }
+            if (element instanceof Instruction instruction) {
                 previous = instruction;
             }
         }
-        return new Initialization(Optional.empty(), line);
+        return Optional.empty();
     }
 
     /** The method holding the computation of the {@code Supplier} built by {@code instruction}. */
@@ -196,6 +205,15 @@ public final class Evaluator {
         return Optional.empty();
     }
 
+    /** The access of code in {@code owner}, where the value will be built. */
+    private MethodHandles.Lookup hostLookup(String owner) {
+        try {
+            return MethodHandles.privateLookupIn(Class.forName(module, owner), MethodHandles.lookup());
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("the evaluator cannot access " + owner, e);
+        }
+    }
+
     private static Object invoke(Class<?> type, MethodModel method) throws Throwable {
         var lookup = MethodHandles.privateLookupIn(type, MethodHandles.lookup());
         var handle = lookup.findStatic(type, method.methodName().stringValue(),
@@ -212,15 +230,6 @@ public final class Evaluator {
         return element.findAttribute(Attributes.runtimeInvisibleAnnotations()).stream()
                 .flatMap(attribute -> attribute.annotations().stream())
                 .anyMatch(annotation -> annotation.className().equalsString(COMPTIME));
-    }
-
-    private static int firstLine(MethodModel method) {
-        return method.code().stream()
-                .flatMap(code -> code.elementStream())
-                .filter(LineNumber.class::isInstance)
-                .map(element -> ((LineNumber) element).line())
-                .findFirst()
-                .orElse(0);
     }
 
     private static Throwable rootCause(Throwable failure) {
@@ -247,7 +256,7 @@ public final class Evaluator {
         return classes.resolve(binaryName.replace('.', '/') + ".class");
     }
 
-    private void problem(Where where, String message) {
-        report.add(where.sourcePath() + "\t" + where.line() + "\t" + message.replace('\n', ' ').replace('\t', ' '));
+    private void problem(Member member, String message) {
+        report.add(member.holder() + "\t" + member.name() + "\t" + message.replace('\n', ' ').replace('\t', ' '));
     }
 }

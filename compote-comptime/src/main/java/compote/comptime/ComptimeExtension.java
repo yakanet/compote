@@ -17,6 +17,6 @@ public final class ComptimeExtension implements CompoteExtension {
     public void install(Compilation compilation) {
         var processor = new ComptimeProcessor(Trees.instance(compilation.task()));
         compilation.addProcessor(processor);
-        compilation.whenCompiled(module -> new ComptimeEvaluation(module, processor.holders()).run());
+        compilation.whenCompiled(module -> new ComptimeEvaluation(module, processor.declarations()).run());
     }
 }

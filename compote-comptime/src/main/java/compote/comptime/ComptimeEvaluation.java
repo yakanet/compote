@@ -4,6 +4,7 @@ import compote.api.spi.CompiledModule;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.module.ModuleFinder;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -16,20 +17,20 @@ import java.util.stream.Collectors;
 
 /**
  * Runs {@link compote.comptime.evaluator.Evaluator} in a separate JVM, with the module's runtime
- * module path, the evaluator on the class path and the packages of the holders opened to it; then
+ * module path, the evaluator on the class path and every package of the module opened to it; then
  * turns its report into problems.
  *
- * @param module  the compiled module
- * @param holders the binary names of the classes declaring {@code @Comptime} members, sorted
+ * @param module       the compiled module
+ * @param declarations the {@code @Comptime} members, to evaluate and to locate problems
  */
-record ComptimeEvaluation(CompiledModule module, List<String> holders) {
+record ComptimeEvaluation(CompiledModule module, List<Declaration> declarations) {
 
     ComptimeEvaluation {
-        holders = List.copyOf(holders);
+        declarations = List.copyOf(declarations);
     }
 
     void run() {
-        if (holders.isEmpty()) {
+        if (declarations.isEmpty()) {
             return;
         }
         var report = module.classes().resolveSibling("comptime-report.txt");
@@ -45,7 +46,11 @@ record ComptimeEvaluation(CompiledModule module, List<String> holders) {
             }
             for (var line : Files.readAllLines(report)) {
                 var fields = line.split("\t", 3);
-                module.error(module.sources().resolve(fields[0]), Long.parseLong(fields[1]), fields[2]);
+                var declaration = declarations.stream()
+                        .filter(candidate -> candidate.holder().equals(fields[0]) && candidate.member().equals(fields[1]))
+                        .findFirst();
+                module.error(declaration.map(Declaration::file).orElse(module.sources()),
+                        declaration.map(Declaration::line).orElse(0L), fields[2]);
             }
             Files.delete(report);
         } catch (IOException e) {
@@ -59,12 +64,20 @@ record ComptimeEvaluation(CompiledModule module, List<String> holders) {
         command.addAll(List.of("--module-path", module.runtimeModulePath().stream().map(Path::toString)
                 .collect(Collectors.joining(File.pathSeparator))));
         command.addAll(List.of("--add-modules", module.moduleName()));
-        holders.stream().map(holder -> holder.substring(0, holder.lastIndexOf('.'))).distinct()
-                .forEach(pkg -> command.addAll(List.of("--add-opens", module.moduleName() + "/" + pkg + "=ALL-UNNAMED")));
+        packages().forEach(pkg -> command.addAll(List.of("--add-opens", module.moduleName() + "/" + pkg + "=ALL-UNNAMED")));
         command.addAll(List.of("-cp", evaluatorLocation().toString(), compote.comptime.evaluator.Evaluator.class.getName()));
         command.addAll(List.of(module.classes().toString(), module.moduleName(), report.toString()));
-        command.addAll(holders);
+        declarations.stream().map(Declaration::holder).distinct().sorted().forEach(command::add);
         return command;
+    }
+
+    /**
+     * Every package of the module, sorted: values may be records of any package, which the
+     * evaluator reads and builds through their private members.
+     */
+    private List<String> packages() {
+        return ModuleFinder.of(module.classes()).find(module.moduleName()).orElseThrow()
+                .descriptor().packages().stream().sorted().toList();
     }
 
     /** The evaluator ships in this module's jar or directory. */

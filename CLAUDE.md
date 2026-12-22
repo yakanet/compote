@@ -57,3 +57,5 @@ Running one module's tests with `-pl` needs the other modules installed in `~/.m
 - `JavacTask.setProcessors(List.of())` turns off processor discovery (module path and processor path alike), so no `-proc:none` is needed; `JavacTask.parse()` never runs processors.
 - A `TaskListener` also gets an `ANALYZE` event for `module-info.java`: its type element is a pseudo class named `module-info`, for which `Trees.getTree` returns null.
 - `ldc` of a `ConstantDynamic` whose bootstrap is a private static method added to the host class by the ClassFile API resolves once: every execution of that `ldc` returns the same instance, arrays included.
+- A `private` nested class is package-private in its class file: any class of the package may name it (`ldc`, `Lookup.accessClass`), which is what access checks on embedded values must follow.
+- `ClassFile` refuses a method whose code exceeds 65535 bytes with an `IllegalArgumentException` ("Code length ... is outside the allowed range"), at build time.
