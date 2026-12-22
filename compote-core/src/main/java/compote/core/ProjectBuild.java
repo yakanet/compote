@@ -53,22 +53,18 @@ public record ProjectBuild(Path root, ResolverSettings settings) {
         var shippedExtensions = Extensions.shippedActiveIn(config);
         var extensions = new ArrayList<>(shippedExtensions);
         extensions.addAll(Extensions.declared(config.extensions(), extensionArtifacts.artifacts(), problems));
-        var shipped = new ArrayList<ShippedModule>();
-        shipped.add(ShippedModule.api());
-        shippedExtensions.forEach(extension -> shipped.add(ShippedModule.named(extension.annotationModule())));
+        var shipped = ShippedModule.withAnnotationsOf(shippedExtensions);
         var modulePath = ModulePath.of(config, shipped, dependencies.artifacts(), problems);
         ModulePathCheck.check(config, modulePath, problems);
         problems.throwIfErrors();
 
         var sources = layout.mainSources();
-        new ModuleCompiler().compile(
-                new CompileSpec(config.name(), modulePath.compilePath(), sources, layout.mainClasses(), extensions),
-                problems);
-        problems.throwIfErrors();
-
         var runtimeModulePath = new ArrayList<Path>();
         runtimeModulePath.add(layout.mainClasses());
         runtimeModulePath.addAll(modulePath.runtimePath());
+        new ModuleCompiler().compile(new CompileSpec(config.name(), modulePath.compilePath(), sources,
+                layout.mainClasses(), extensions, layout.mainJava(), runtimeModulePath), problems);
+        problems.throwIfErrors();
         return new CompileResult(config.name(), layout.mainClasses(), sources.size(), dependencies.artifacts().size(),
                 runtimeModulePath, problems.list());
     }

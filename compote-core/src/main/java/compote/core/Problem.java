@@ -20,6 +20,10 @@ public record Problem(Severity severity, SourceLocation location, String message
         return new Problem(Severity.WARNING, location, message);
     }
 
+    public static Problem note(SourceLocation location, String message) {
+        return new Problem(Severity.NOTE, location, message);
+    }
+
     public boolean isError() {
         return severity == Severity.ERROR;
     }

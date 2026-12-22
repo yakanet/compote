@@ -13,13 +13,16 @@ import java.util.List;
  * @param classes    the output directory, emptied before compiling
  * @param extensions the extensions active in the module, installed in order; javac discovers
  *                   no processor by itself
+ * @param sourceRoot        the directory of the sources, for the extensions working after javac
+ * @param runtimeModulePath what the module runs with, its classes first, for the same extensions
  */
 public record CompileSpec(String moduleName, List<Path> modulePath, List<Path> sources, Path classes,
-                          List<CompoteExtension> extensions) {
+                          List<CompoteExtension> extensions, Path sourceRoot, List<Path> runtimeModulePath) {
 
     public CompileSpec {
         modulePath = List.copyOf(modulePath);
         sources = List.copyOf(sources);
         extensions = List.copyOf(extensions);
+        runtimeModulePath = List.copyOf(runtimeModulePath);
     }
 }

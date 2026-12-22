@@ -1,8 +1,11 @@
 package compote.core.compile;
 
 import compote.api.Dependency;
+import compote.api.spi.CompoteExtension;
 import compote.core.Compote;
 import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Stream;
 
 /**
  * A module shipped with Compote, compote.api or the annotation module of an extension, taken
@@ -16,6 +19,13 @@ public record ShippedModule(String name, Path location) {
     /** compote.api, which projects compile against. */
     public static ShippedModule api() {
         return named(Dependency.class.getModule().getName());
+    }
+
+    /** compote.api, then the annotation modules of {@code extensions} not listed yet. */
+    public static List<ShippedModule> withAnnotationsOf(List<CompoteExtension> extensions) {
+        return Stream.concat(Stream.of(api()), extensions.stream().map(extension -> named(extension.annotationModule())))
+                .distinct()
+                .toList();
     }
 
     public static ShippedModule named(String name) {

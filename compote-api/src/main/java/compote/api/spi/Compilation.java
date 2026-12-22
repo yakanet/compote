@@ -1,6 +1,7 @@
 package compote.api.spi;
 
 import com.sun.source.util.JavacTask;
+import java.util.function.Consumer;
 import javax.annotation.processing.Processor;
 
 /** The compilation of one module, as seen by the extensions active in it. */
@@ -17,4 +18,7 @@ public interface Compilation {
 
     /** Runs {@code processor} in this compilation, after the processors added before it. */
     void addProcessor(Processor processor);
+
+    /** Runs {@code action} once javac has compiled the module without error, in the order added. */
+    void whenCompiled(Consumer<CompiledModule> action);
 }

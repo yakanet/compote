@@ -2,7 +2,9 @@ package compote.core.compile;
 
 import com.sun.source.util.JavacTask;
 import compote.api.spi.Compilation;
+import compote.api.spi.CompiledModule;
 import compote.core.Problem;
+import compote.core.SourceLocation;
 import compote.core.internal.FileTrees;
 import compote.core.internal.Javac;
 import compote.core.internal.JavacDiagnostics;
@@ -15,6 +17,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import javax.annotation.processing.Processor;
 
@@ -27,6 +30,7 @@ public final class ModuleCompiler {
         var otherOutput = new StringWriter();
         var compiler = Javac.systemCompiler();
         boolean success;
+        ExtensionCompilation compilation;
         try (var files = Javac.fileManager(compiler, null)) {
             Files.createDirectories(spec.classes());
             var task = (JavacTask) compiler.getTask(
@@ -36,22 +40,24 @@ public final class ModuleCompiler {
                     options(spec),
                     null,
                     files.getJavaFileObjectsFromPaths(spec.sources()));
-            var processors = new ArrayList<Processor>();
-            var compilation = new ExtensionCompilation(spec.moduleName(), task, processors);
+            compilation = new ExtensionCompilation(spec.moduleName(), task, new ArrayList<>(), new ArrayList<>());
             spec.extensions().forEach(extension -> extension.install(compilation));
             // An explicit list, even empty, turns off processor discovery on the module path.
-            task.setProcessors(processors);
+            task.setProcessors(compilation.processors());
             success = task.call();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
         var other = otherOutput.toString().strip();
         if (!other.isEmpty()) {
-            problems.add(new Problem(Problem.Severity.NOTE, null, other));
+            problems.add(Problem.note(null, other));
         }
         if (!success) {
             problems.add(Problem.error(null, "compilation failed"));
+            return;
         }
+        var compiled = new Compiled(spec.moduleName(), spec.classes(), spec.sourceRoot(), spec.runtimeModulePath(), problems);
+        compilation.afterCompile().forEach(action -> action.accept(compiled));
     }
 
     /** javac options; fixed and ordered, so that the same sources always give the same class files. */
@@ -62,13 +68,36 @@ public final class ModuleCompiler {
         return options;
     }
 
-    /** What the extensions of one compilation see; collects their processors for the task's single list. */
-    private record ExtensionCompilation(String moduleName, JavacTask task, List<Processor> processors)
-            implements Compilation {
+    /**
+     * What the extensions of one compilation see; collects their processors, for the task's single
+     * list, and what they run once the module is compiled.
+     */
+    private record ExtensionCompilation(String moduleName, JavacTask task, List<Processor> processors,
+                                        List<Consumer<CompiledModule>> afterCompile) implements Compilation {
 
         @Override
         public void addProcessor(Processor processor) {
             processors.add(processor);
+        }
+
+        @Override
+        public void whenCompiled(Consumer<CompiledModule> action) {
+            afterCompile.add(action);
+        }
+    }
+
+    /** The compiled module, as extensions working on its class files see it; their problems join the build's. */
+    private record Compiled(String moduleName, Path classes, Path sources, List<Path> runtimeModulePath,
+                            Problems problems) implements CompiledModule {
+
+        @Override
+        public void error(Path file, long line, String message) {
+            problems.add(Problem.error(new SourceLocation(file, line, 0), message));
+        }
+
+        @Override
+        public void note(String message) {
+            problems.add(Problem.note(null, message));
         }
     }
 }
