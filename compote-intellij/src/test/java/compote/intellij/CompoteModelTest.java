@@ -12,7 +12,7 @@ class CompoteModelTest {
     /** What compote model prints for a module with one library and one problem, shortened. */
     private static final String JSON = """
             {
-              "version": 1,
+              "version": 2,
               "root": "/work/app",
               "modules": [
                 {
@@ -25,7 +25,7 @@ class CompoteModelTest {
                   "buildDir": "/work/app/build",
                   "classes": "/work/app/build/classes",
                   "testClasses": "/work/app/build/test-classes",
-                  "generatedClasses": "/work/app/build/generated-classes",
+                  "generatedSources": "/work/app/build/generated-sources",
                   "projectModules": [],
                   "testProjectModules": [],
                   "libraries": [
@@ -53,7 +53,7 @@ class CompoteModelTest {
 
         var module = model.modules().getFirst();
         assertEquals("demo.app", module.name());
-        assertEquals("/work/app/build/generated-classes", module.generatedClasses());
+        assertEquals("/work/app/build/generated-sources", module.generatedSources());
         assertEquals(new CompoteModel.Library("compote.api", "/compote/lib/compote.api.jar", "compote",
                 List.of("compile"), List.of()), module.libraries().getFirst());
         var problem = model.problems().getFirst();
@@ -64,9 +64,9 @@ class CompoteModelTest {
     @Test
     void refusesAnotherVersionOfTheFormat() {
         var error = assertThrows(CompoteException.class,
-                () -> CompoteModel.parse(JSON.replace("\"version\": 1", "\"version\": 2")));
+                () -> CompoteModel.parse(JSON.replace("\"version\": 2", "\"version\": 3")));
 
-        assertTrue(error.getMessage().contains("printed version 2 of its format, this plugin reads version 1"),
+        assertTrue(error.getMessage().contains("printed version 3 of its format, this plugin reads version 2"),
                 error.getMessage());
     }
 

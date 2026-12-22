@@ -53,11 +53,11 @@ public record ProjectLayout(Path root) {
     }
 
     /**
-     * A copy of the classes no source file of the project gives, written by extensions: an IDE
-     * adds them as a library, since it sees the sources but not those.
+     * The API of the classes extensions generate, as Java sources: an IDE adds them to the
+     * module's sources, since it resolves code against sources and libraries only.
      */
-    public Path generatedClasses() {
-        return buildDir().resolve("generated-classes");
+    public Path generatedSources() {
+        return buildDir().resolve("generated-sources");
     }
 
     public Path testJava() {

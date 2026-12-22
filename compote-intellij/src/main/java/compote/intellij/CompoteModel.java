@@ -12,10 +12,10 @@ import java.util.List;
 record CompoteModel(int version, String root, List<Module> modules, List<Problem> problems) {
 
     /** The version of the format this plugin reads. */
-    static final int VERSION = 1;
+    static final int VERSION = 2;
 
     record Module(String name, String root, String mainJava, String mainResources, String testJava,
-                  String testResources, String buildDir, String classes, String testClasses, String generatedClasses,
+                  String testResources, String buildDir, String classes, String testClasses, String generatedSources,
                   List<String> projectModules, List<String> testProjectModules, List<Library> libraries) {
     }
 

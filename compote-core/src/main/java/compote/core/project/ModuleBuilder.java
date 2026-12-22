@@ -141,7 +141,7 @@ public record ModuleBuilder(DependencyResolver resolver, Set<String> projectModu
         var runtimeModulePath = concat(List.of(layout.mainClasses()), modulePath.runtimePath());
         var mainClasses = new ModuleCompiler().compile(new CompileSpec(config.name(), modulePath.compilePath(), sources,
                 layout.mainClasses(), layout.mainResourceFiles(), extensions, layout.mainJava(), runtimeModulePath,
-                Optional.empty(), Optional.of(layout.generatedClasses())), problems);
+                Optional.empty(), Optional.of(layout.generatedSources())), problems);
         problems.throwIfErrors();
         var mainClass = mainClass(config, mainClasses, problems);
         problems.throwIfErrors();
@@ -231,7 +231,7 @@ public record ModuleBuilder(DependencyResolver resolver, Set<String> projectModu
                 .filter(name -> !projectNames.contains(name)).toList();
         return new ProjectModel.Module(config.name(), layout.root(), layout.mainJava(), layout.mainResources(),
                 layout.testJava(), layout.testResources(), layout.buildDir(), layout.mainClasses(), layout.testClasses(),
-                layout.generatedClasses(), projectNames, testProjectNames, List.copyOf(libraries.values()));
+                layout.generatedSources(), projectNames, testProjectNames, List.copyOf(libraries.values()));
     }
 
     private static ProjectModel.Use use(ModulePath.Entry entry) {

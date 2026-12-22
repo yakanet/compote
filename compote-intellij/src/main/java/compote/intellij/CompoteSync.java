@@ -57,14 +57,14 @@ final class CompoteSync {
     }
 
     /**
-     * Makes IntelliJ look at the jars and generated classes of {@code model} before they become
+     * Makes IntelliJ look at the jars and generated sources of {@code model} before they become
      * roots, so that the sync commits valid roots once; off the event dispatch thread.
      */
     static void refresh(CompoteModel model) {
         var files = LocalFileSystem.getInstance();
         files.refreshNioFiles(model.modules().stream().flatMap(module -> module.libraries().stream())
                 .map(library -> Path.of(library.path())).distinct().toList(), false, false, null);
-        files.refreshNioFiles(model.modules().stream().map(module -> Path.of(module.generatedClasses())).toList(),
+        files.refreshNioFiles(model.modules().stream().map(module -> Path.of(module.generatedSources())).toList(),
                 false, true, null);
     }
 

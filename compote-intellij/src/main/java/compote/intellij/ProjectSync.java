@@ -23,6 +23,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.jetbrains.jps.model.java.JavaResourceRootType;
+import org.jetbrains.jps.model.java.JavaSourceRootType;
+import org.jetbrains.jps.model.java.JpsJavaExtensionService;
 
 /**
  * Makes the IntelliJ modules of a project match a {@link CompoteModel}: one Java module per
@@ -35,9 +37,6 @@ final class ProjectSync {
 
     /** The module type of a Java module, stable across IntelliJ versions. */
     private static final String JAVA_MODULE = "JAVA_MODULE";
-
-    /** The library holding the classes Compote extensions generate in a module. */
-    private static final String GENERATED_CLASSES = "Compote: generated classes";
 
     /** The names of the modules the syncs of a project created. */
     private static final String OWNED_KEY = "compote.modules";
@@ -131,16 +130,20 @@ final class ProjectSync {
         content.addSourceFolder(url(module.mainResources()), JavaResourceRootType.RESOURCE);
         content.addSourceFolder(url(module.testJava()), true);
         content.addSourceFolder(url(module.testResources()), JavaResourceRootType.TEST_RESOURCE);
+        // Below the excluded build directory, as Maven's generated sources are.
+        content.addSourceFolder(url(module.generatedSources()), JavaSourceRootType.SOURCE,
+                JpsJavaExtensionService.getInstance().createSourceRootProperties("", true));
         content.addExcludeFolder(url(module.buildDir()));
 
         var output = root.getModuleExtension(CompilerModuleExtension.class);
         output.inheritCompilerOutputPath(false);
-        output.setCompilerOutputPath(url(module.classes()));
-        output.setCompilerOutputPathForTests(url(module.testClasses()));
+        // Apart from Compote's classes: IntelliJ compiles the stubs of generated classes, not the classes.
+        var ideaOutput = Path.of(module.buildDir(), "idea");
+        output.setCompilerOutputPath(url(ideaOutput.resolve("classes").toString()));
+        output.setCompilerOutputPathForTests(url(ideaOutput.resolve("test-classes").toString()));
 
         dependOn(root, module.projectModules(), modules, DependencyScope.COMPILE);
         dependOn(root, module.testProjectModules(), modules, DependencyScope.TEST);
-        addLibrary(root, GENERATED_CLASSES, module.generatedClasses(), DependencyScope.COMPILE);
         for (var library : module.libraries()) {
             addLibrary(root, library.module() + " (" + library.origin() + ")", library.path(), Scopes.of(library));
         }

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import compote.core.ProjectModel.Library;
 import compote.core.ProjectModel.Use;
 import compote.core.compile.ShippedModule;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -71,7 +72,7 @@ class ProjectModelTest {
         assertEquals(root, app.root());
         assertEquals(root.resolve("src/main/java"), app.mainJava());
         assertEquals(root.resolve("src/test/java"), app.testJava());
-        assertEquals(root.resolve("build/generated-classes"), app.generatedClasses());
+        assertEquals(root.resolve("build/generated-sources"), app.generatedSources());
         assertEquals(List.of("demo.lib"), app.projectModules());
         var compileOnly = new Use(true, false);
         var everywhere = new Use(true, true);
@@ -105,7 +106,7 @@ class ProjectModelTest {
     }
 
     @Test
-    void copiesTheClassesExtensionsGenerateForIDEs() {
+    void writesSourceStubsOfTheClassesExtensionsGenerateForIDEs() throws IOException {
         var project = new TestProject(dir.resolve("project"))
                 .moduleInfo("module demo.app { requires static compote.indexed; }")
                 .file("src/main/java/demo/app/Hello.java", """
@@ -120,10 +121,12 @@ class ProjectModelTest {
 
         var result = new ProjectBuild(project.root()).compile();
 
-        var generated = result.root().resolve("build/generated-classes");
-        assertTrue(Files.isRegularFile(generated.resolve("demo/app/IndexedClasses.class")));
-        assertFalse(Files.exists(generated.resolve("demo/app/Hello.class")), "a class of the project's sources");
-        assertFalse(Files.exists(generated.resolve("demo/app/Hello$Nested.class")), "a class nested in one");
-        assertFalse(Files.exists(generated.resolve("module-info.class")));
+        var generated = result.root().resolve("build/generated-sources");
+        var stub = Files.readString(generated.resolve("demo/app/IndexedClasses.java"));
+        assertTrue(stub.contains("package demo.app;"), stub);
+        assertTrue(stub.contains("class IndexedClasses"), stub);
+        assertFalse(Files.exists(generated.resolve("demo/app/Hello.java")), "a class of the project's sources");
+        assertFalse(Files.exists(generated.resolve("demo/app/Hello$Nested.java")), "a class nested in one");
+        assertFalse(Files.exists(generated.resolve("module-info.java")));
     }
 }

@@ -5,7 +5,7 @@
   <description><![CDATA[
     Opens Compote projects, whose only build file is <code>module-info.java</code>: one IntelliJ
     module per Compote module, with its source and resource folders, the libraries Compote
-    resolves, and the classes Compote extensions generate. Use <b>Tools | Sync Compote Project</b>.
+    resolves, and the classes Compote extensions generate, as sources declaring their API. Use <b>Tools | Sync Compote Project</b>.
   ]]></description>
   <idea-version since-build="263"/>
   <depends>com.intellij.modules.platform</depends>

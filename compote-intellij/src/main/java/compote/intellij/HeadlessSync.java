@@ -63,7 +63,7 @@ public final class HeadlessSync implements ApplicationStarter {
         System.exit(0);
     }
 
-    /** The modules of {@code project}: folders, outputs, dependencies with their scope, and whether generated classes resolve. */
+    /** The modules of {@code project}: folders, outputs, dependencies with their scope, and whether generated sources are sources. */
     private static List<String> describe(Project project, CompoteModel model) {
         var lines = new ArrayList<String>();
         var modules = ModuleManager.getInstance(project).getModules();
@@ -92,11 +92,11 @@ public final class HeadlessSync implements ApplicationStarter {
             }
         }
         for (var module : model.modules()) {
-            var generated = Path.of(module.generatedClasses());
+            var generated = Path.of(module.generatedSources());
             if (Files.isDirectory(generated)) {
                 var directory = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(generated);
-                var inLibrary = ReadAction.computeBlocking(() -> ProjectFileIndex.getInstance(project).isInLibraryClasses(directory));
-                lines.add("generated classes of " + module.name() + " in a library: " + inLibrary);
+                var inSources = ReadAction.computeBlocking(() -> ProjectFileIndex.getInstance(project).isInSourceContent(directory));
+                lines.add("generated sources of " + module.name() + " in source content: " + inSources);
             }
         }
         model.problems().forEach(problem -> lines.add("problem: " + problem.text()));

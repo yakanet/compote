@@ -19,7 +19,7 @@ import java.util.Map;
 final class ModelJson {
 
     /** The version of the format. */
-    static final int VERSION = 1;
+    static final int VERSION = 2;
 
     private ModelJson() {
     }
@@ -50,7 +50,7 @@ final class ModelJson {
         json.put("buildDir", module.buildDir().toString());
         json.put("classes", module.classes().toString());
         json.put("testClasses", module.testClasses().toString());
-        json.put("generatedClasses", module.generatedClasses().toString());
+        json.put("generatedSources", module.generatedSources().toString());
         json.put("projectModules", module.projectModules());
         json.put("testProjectModules", module.testProjectModules());
         json.put("libraries", module.libraries().stream().map(ModelJson::library).toList());

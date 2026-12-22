@@ -34,8 +34,8 @@ public final class ModuleCompiler {
     /**
      * Compiles {@code spec}, adding javac's diagnostics to {@code problems}. Resources are copied
      * first, so that processors and the actions run once compiled see them. Once compiled, the
-     * classes no project source gives, those extensions generate, are copied into
-     * {@code spec.generatedClasses()} when present.
+     * API of the classes no project source gives, those extensions generate, is written as Java
+     * sources into {@code spec.generatedSources()} when present, for IDEs ({@link SourceStubs}).
      *
      * @return the classes with a static main method, sorted by binary name; none when the compilation failed
      */
@@ -67,7 +67,7 @@ public final class ModuleCompiler {
             mainMethods = new MainMethods(task);
             task.addTaskListener(mainMethods);
             // Without extensions, every class comes from a source of the project.
-            if (spec.generatedClasses().isPresent() && !spec.extensions().isEmpty()) {
+            if (spec.generatedSources().isPresent() && !spec.extensions().isEmpty()) {
                 sourceClasses = Optional.of(new SourceClasses(task.getElements(), spec.sources()));
                 task.addTaskListener(sourceClasses.get());
             }
@@ -92,33 +92,40 @@ public final class ModuleCompiler {
         }
         var compiled = new Compiled(spec.moduleName(), spec.classes(), spec.sourceRoot(), spec.runtimeModulePath(), problems);
         compilation.afterCompile().forEach(action -> action.accept(compiled));
-        var generated = sourceClasses.map(found -> found.generated(spec.classes())).orElseGet(TreeMap::new);
-        spec.generatedClasses().ifPresent(target -> synchronize(generated, target));
+        // Elements taken before the task ran: a finished task no longer gives them.
+        var stubs = sourceClasses.map(found -> SourceStubs.of(found.generated(spec.classes()).values(), found.elements()))
+                .orElseGet(TreeMap::new);
+        spec.generatedSources().ifPresent(target -> synchronize(stubs, target));
         return mainMethods.found();
     }
 
     /**
-     * Makes {@code target} hold {@code files}, keyed by their path there, and nothing else, writing
-     * only the files whose bytes changed: an IDE watching the directory reindexes what changes.
+     * Makes {@code target} hold {@code sources}, keyed by their path there, and nothing else,
+     * writing only the files whose content changed: an IDE watching the directory reindexes what
+     * changes.
      */
-    private static void synchronize(Map<String, Path> files, Path target) {
+    private static void synchronize(Map<String, String> sources, Path target) {
         try {
             for (var existing : FileTrees.files(target).entrySet()) {
-                if (!files.containsKey(existing.getKey())) {
+                if (!sources.containsKey(existing.getKey())) {
                     Files.delete(existing.getValue());
                 }
             }
-            var changed = new TreeMap<String, Path>();
-            for (var file : files.entrySet()) {
-                var copy = target.resolve(file.getKey());
-                if (!Files.exists(copy) || Files.mismatch(file.getValue(), copy) >= 0) {
-                    changed.put(file.getKey(), file.getValue());
-                }
-            }
-            copy(changed, target);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+        Parallel.map(List.copyOf(sources.entrySet()), CONCURRENT_COPIES, source -> {
+            var file = target.resolve(source.getKey());
+            try {
+                if (!Files.exists(file) || !Files.readString(file).equals(source.getValue())) {
+                    Files.createDirectories(file.getParent());
+                    Files.writeString(file, source.getValue());
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            return file;
+        });
     }
 
     /** Copies {@code files}, keyed by their path below {@code target}, on virtual threads, their directories created first. */

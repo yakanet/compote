@@ -130,7 +130,7 @@ class MainTest {
         assertEquals(Main.OK, run("model"));
         assertEquals("""
                 {
-                  "version": 1,
+                  "version": 2,
                   "root": "ROOT",
                   "modules": [
                     {
@@ -143,7 +143,7 @@ class MainTest {
                       "buildDir": "ROOT/lib/build",
                       "classes": "ROOT/lib/build/classes",
                       "testClasses": "ROOT/lib/build/test-classes",
-                      "generatedClasses": "ROOT/lib/build/generated-classes",
+                      "generatedSources": "ROOT/lib/build/generated-sources",
                       "projectModules": [],
                       "testProjectModules": [],
                       "libraries": [
@@ -168,7 +168,7 @@ class MainTest {
                       "buildDir": "ROOT/app/build",
                       "classes": "ROOT/app/build/classes",
                       "testClasses": "ROOT/app/build/test-classes",
-                      "generatedClasses": "ROOT/app/build/generated-classes",
+                      "generatedSources": "ROOT/app/build/generated-sources",
                       "projectModules": [
                         "demo.lib"
                       ],

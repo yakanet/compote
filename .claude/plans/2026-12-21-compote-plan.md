@@ -231,7 +231,7 @@ Conséquences assumées :
 Décidé par l'utilisateur le 2026-12-22, dans la suite de D13 et D14e. Un annotation processor qui génère du source Java ne peut qu'ajouter des classes, pas modifier celles du projet. Pour changer le comportement d'une méthode du projet (le corps d'une méthode `@Comptime` remplacé par `ldc`), il faudrait alors passer par des classes générées qui l'enveloppent : sous-classes, délégués ou proxys, et un code utilisateur écrit pour les appeler. Compote réécrit le bytecode en place (`java.lang.classfile`) : le code du projet reste du Java ordinaire, sans indirection au runtime, et le même projet compilé par javac seul calcule au runtime.
 
 Coût, à traiter sans revenir sur la décision :
-- **IDE** : les classes générées (`Beans`, `IndexedClasses`) n'existent qu'après un build ; `build/generated-classes` les donne à l'IDE (plan `.claude/plans/2026-12-22-intellij.md`). Sans source, l'IDE les décompile.
+- **IDE** : les classes générées (`Beans`, `IndexedClasses`) n'existent qu'après un build ; `build/generated-sources` les donne à l'IDE comme sources qui déclarent leur API, corps qui lèvent une exception (`SourceStubs`, plan `.claude/plans/2026-12-22-intellij.md`).
 - **Débogueur** : une méthode `@Comptime` réécrite n'a plus de table de lignes (le `Rewriter` n'en écrit pas). Donner à son `ldc` le numéro de ligne de la déclaration dans le `LineNumberTable`, pour qu'un point d'arrêt et la pile d'appels pointent au bon endroit.
 - **Lisibilité** : le listing lisible du conteneur (D14e) reste à écrire. Piste : un `.java` de lecture seule à côté du bytecode, jamais compilé, que l'IDE peut ouvrir à la place du décompilé. À n'écrire que s'il est produit à partir du même modèle que le bytecode, sinon les deux divergeront.
 
