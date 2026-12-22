@@ -230,7 +230,7 @@ public record ModuleBuilder(DependencyResolver resolver, Set<String> projectModu
         var testProjectNames = testUpstream.stream().map(module -> module.config().name())
                 .filter(name -> !projectNames.contains(name)).toList();
         return new ProjectModel.Module(config.name(), layout.root(), layout.mainJava(), layout.mainResources(),
-                layout.testJava(), layout.testResources(), layout.mainClasses(), layout.testClasses(),
+                layout.testJava(), layout.testResources(), layout.buildDir(), layout.mainClasses(), layout.testClasses(),
                 layout.generatedClasses(), projectNames, testProjectNames, List.copyOf(libraries.values()));
     }
 

@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import compote.core.Problem;
 import compote.core.ProjectModel;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,7 +35,7 @@ final class ModelJson {
         project.put("version", VERSION);
         project.put("root", model.root().toString());
         project.put("modules", model.modules().stream().map(ModelJson::module).toList());
-        project.put("problems", model.problems().stream().map(ModelJson::problem).toList());
+        project.put("problems", model.problems().stream().map(problem -> problem(problem, model.root())).toList());
         return project;
     }
 
@@ -46,6 +47,7 @@ final class ModelJson {
         json.put("mainResources", module.mainResources().toString());
         json.put("testJava", module.testJava().toString());
         json.put("testResources", module.testResources().toString());
+        json.put("buildDir", module.buildDir().toString());
         json.put("classes", module.classes().toString());
         json.put("testClasses", module.testClasses().toString());
         json.put("generatedClasses", module.generatedClasses().toString());
@@ -77,7 +79,8 @@ final class ModelJson {
         return uses;
     }
 
-    private static Map<String, Object> problem(Problem problem) {
+    /** A problem, with {@code text} as Compote prints it, paths relative to {@code root}. */
+    private static Map<String, Object> problem(Problem problem, Path root) {
         var json = new LinkedHashMap<String, Object>();
         json.put("severity", problem.severity().name().toLowerCase(Locale.ROOT));
         if (problem.location() != null) {
@@ -87,6 +90,7 @@ final class ModelJson {
             }
         }
         json.put("message", problem.message());
+        json.put("text", problem.format(root));
         return json;
     }
 }

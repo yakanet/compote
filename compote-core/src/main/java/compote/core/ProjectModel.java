@@ -25,12 +25,13 @@ public record ProjectModel(Path root, List<Module> modules, List<Problem> proble
      *
      * @param projectModules     the project modules it requires, directly or not, in build order
      * @param testProjectModules the other project modules its tests run with
+     * @param buildDir           where Compote writes, which an IDE excludes
      * @param generatedClasses   the classes its extensions generate, copied there by each build
      * @param libraries          the modules it is compiled, run or tested against, in module path order,
      *                           then those only its tests use
      */
     public record Module(String name, Path root, Path mainJava, Path mainResources, Path testJava, Path testResources,
-                         Path classes, Path testClasses, Path generatedClasses, List<String> projectModules,
+                         Path buildDir, Path classes, Path testClasses, Path generatedClasses, List<String> projectModules,
                          List<String> testProjectModules, List<Library> libraries) {
 
         public Module {
