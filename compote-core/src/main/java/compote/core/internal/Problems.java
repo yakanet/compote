@@ -23,9 +23,13 @@ public final class Problems {
         return List.copyOf(problems);
     }
 
+    public boolean hasErrors() {
+        return problems.stream().anyMatch(Problem::isError);
+    }
+
     /** Ends the build if any error was collected so far, reporting every problem. */
     public void throwIfErrors() {
-        if (problems.stream().anyMatch(Problem::isError)) {
+        if (hasErrors()) {
             throw new BuildException(problems);
         }
     }

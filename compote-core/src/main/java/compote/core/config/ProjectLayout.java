@@ -52,6 +52,14 @@ public record ProjectLayout(Path root) {
         return buildDir().resolve("classes");
     }
 
+    /**
+     * A copy of the classes no source file of the project gives, written by extensions: an IDE
+     * adds them as a library, since it sees the sources but not those.
+     */
+    public Path generatedClasses() {
+        return buildDir().resolve("generated-classes");
+    }
+
     public Path testJava() {
         return root.resolve("src/test/java");
     }

@@ -15,6 +15,8 @@ if [ -n "${JAVA_HOME:-}" ]; then
   java_cmd="$JAVA_HOME/bin/java"
 fi
 bootstrap="$root/build/bootstrap"
+# The only library of Compote, which Maven downloads in stage 1; its version is compote-cli's.
+gson="$HOME/.m2/repository/com/google/code/gson/gson/2.15.0/gson-2.15.0.jar"
 # The jars of the modules, one level below the root: examples/ is not part of Compote.
 keep_jars() {
   rm -rf "$bootstrap/$1"
@@ -30,7 +32,7 @@ echo "stage 2: Compote built by Maven packages Compote"
 keep_jars stage2
 
 echo "stage 3: Compote built by itself packages Compote"
-"$java_cmd" --module-path "$bootstrap/stage2" -m compote.cli package -C "$root"
+"$java_cmd" --module-path "$bootstrap/stage2:$gson" -m compote.cli package -C "$root"
 keep_jars stage3
 
 status=0

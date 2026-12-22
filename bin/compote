@@ -1,11 +1,13 @@
 #!/bin/sh
 # Development launcher: runs the CLI from the Maven build output.
-# Build it first with: mvn -q compile
+# Build it first with: mvn -q compile (which also downloads Gson into ~/.m2).
 root=$(cd "$(dirname "$0")/.." && pwd)
+# The only library of Compote, for compote model; keep its version in step with compote-cli.
+gson="$HOME/.m2/repository/com/google/code/gson/gson/2.15.0/gson-2.15.0.jar"
 java_cmd=java
 if [ -n "$JAVA_HOME" ]; then
   java_cmd="$JAVA_HOME/bin/java"
 fi
 exec "$java_cmd" \
-  --module-path "$root/compote-api/target/classes:$root/compote-indexed/target/classes:$root/compote-indexed-processor/target/classes:$root/compote-comptime/target/classes:$root/compote-inject/target/classes:$root/compote-core/target/classes:$root/compote-cli/target/classes" \
+  --module-path "$root/compote-api/target/classes:$root/compote-indexed/target/classes:$root/compote-indexed-processor/target/classes:$root/compote-comptime/target/classes:$root/compote-inject/target/classes:$root/compote-core/target/classes:$root/compote-cli/target/classes:$gson" \
   -m compote.cli/compote.cli.Main "$@"

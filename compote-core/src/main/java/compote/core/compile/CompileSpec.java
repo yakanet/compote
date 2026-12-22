@@ -20,10 +20,11 @@ import java.util.Optional;
  * @param runtimeModulePath what the module runs with, its classes first, for the same extensions
  * @param patch             present when the sources are not a module of their own but patch the
  *                          module named, already compiled on the module path, as tests do
+ * @param generatedClasses  where to copy the classes extensions generate, for IDEs, when present
  */
 public record CompileSpec(String moduleName, List<Path> modulePath, List<Path> sources, Path classes,
                           Map<String, Path> resources, List<CompoteExtension> extensions, Path sourceRoot,
-                          List<Path> runtimeModulePath, Optional<Patch> patch) {
+                          List<Path> runtimeModulePath, Optional<Patch> patch, Optional<Path> generatedClasses) {
 
     /**
      * Sources compiled into a module that is already compiled, from {@code sourceRoot}.

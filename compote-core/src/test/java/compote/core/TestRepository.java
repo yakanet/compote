@@ -83,7 +83,8 @@ public record TestRepository(Path root) {
         }
     }
 
-    private static String path(String coordinates, String extension) {
+    /** Where {@code coordinates} are in a repository, for a file of type {@code extension}. */
+    static String path(String coordinates, String extension) {
         var parts = coordinates.split(":");
         return parts[0].replace('.', '/') + "/" + parts[1] + "/" + parts[2] + "/" + parts[1] + "-" + parts[2] + "." + extension;
     }

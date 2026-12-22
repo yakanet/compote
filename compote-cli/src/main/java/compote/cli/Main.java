@@ -33,6 +33,7 @@ public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
               run              compile, then run the main class with the program arguments
               test             compile, then compile src/test/java into each module and run its tests
               dist             package, then write build/dist: lib/ with every module, bin/<module>
+              model            print the project as JSON, for IDEs: modules, directories, libraries
 
             options:
               -C, --project <dir>   project directory (default: current directory)
@@ -120,6 +121,10 @@ public record Main(PrintStream out, PrintStream err, Path workingDirectory) {
                 return runCommand.start();
             });
             case "test" -> building(() -> test(build));
+            case "model" -> building(() -> {
+                out.print(ModelJson.write(build.model()));
+                return OK;
+            });
             default -> usageError("unknown command: " + command);
         };
     }

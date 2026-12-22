@@ -5,6 +5,7 @@ import compote.core.archive.JarWriter;
 import compote.core.config.ModuleConfig;
 import compote.core.config.ModuleInfoReader;
 import compote.core.config.ProjectLayout;
+import compote.core.internal.Problems;
 import compote.core.project.ModuleBuilder;
 import compote.core.project.ModuleGraph;
 import compote.core.repository.ArtifactStore;
@@ -76,22 +77,67 @@ public record ProjectBuild(Path root, ResolverSettings settings) {
     }
 
     /** A build of the project once every module is built, while the libraries of the build are at hand. */
-    private record Session(ModuleBuilder builder, ModuleGraph graph, List<ModuleConfig> ordered,
-                           Map<String, ModuleBuilder.Built> built) {
+    private record Session(ModuleBuilder builder, Project project, Map<String, ModuleBuilder.Built> built) {
+
+        List<ModuleConfig> ordered() {
+            return project.ordered();
+        }
 
         Optional<TestRun> buildTests(ModuleConfig config) {
-            var module = built.get(config.name());
-            return builder.buildTests(new ProjectLayout(module.result().root()), module,
-                    builtOf(built, graph.testUpstream(config, ordered)));
+            return builder.buildTests(project.layoutOf().get(config.name()), built.get(config.name()),
+                    project.testUpstream(config));
         }
     }
 
-    private static List<ModuleBuilder.Built> builtOf(Map<String, ModuleBuilder.Built> built, List<ModuleConfig> modules) {
-        return modules.stream().map(module -> built.get(module.name())).toList();
+    /**
+     * The project as an IDE needs it: every module, its source directories and outputs, the
+     * project modules it uses and the libraries it is compiled, run and tested against. Nothing is
+     * compiled, so that a project with compilation errors still has a model; dependencies are
+     * resolved, and downloaded when missing.
+     *
+     * @throws BuildException when a {@code module-info.java} cannot be read, or modules form a cycle
+     */
+    public ProjectModel model() {
+        var project = readProject();
+        var problems = new Problems();
+        var modules = new ArrayList<ProjectModel.Module>();
+        try (var store = new ArtifactStore(settings)) {
+            var builder = new ModuleBuilder(new DependencyResolver(store), project.graph().modules().keySet());
+            for (var config : project.ordered()) {
+                modules.add(builder.model(project.layoutOf().get(config.name()), config, project.upstream(config),
+                        project.testUpstream(config), problems));
+            }
+        }
+        return new ProjectModel(root, modules, problems.list());
     }
 
-    /** Builds every module in build order, then runs {@code after}; returns them compiled, in that order. */
-    private List<CompileResult> build(Consumer<Session> after) {
+    /**
+     * The modules of the project, read but not built.
+     *
+     * @param ordered  the modules in build order
+     * @param layoutOf the directory layout of each module, by name
+     */
+    private record Project(ModuleGraph graph, List<ModuleConfig> ordered, Map<String, ProjectLayout> layoutOf) {
+
+        /** The project modules {@code module} requires, directly or not, in build order. */
+        List<ModuleBuilder.Upstream> upstream(ModuleConfig module) {
+            return upstreams(graph.upstream(module, ordered));
+        }
+
+        /** The project modules the tests of {@code module} run with, in build order. */
+        List<ModuleBuilder.Upstream> testUpstream(ModuleConfig module) {
+            return upstreams(graph.testUpstream(module, ordered));
+        }
+
+        private List<ModuleBuilder.Upstream> upstreams(List<ModuleConfig> modules) {
+            return modules.stream()
+                    .map(module -> new ModuleBuilder.Upstream(module, layoutOf.get(module.name()).mainClasses()))
+                    .toList();
+        }
+    }
+
+    /** Reads every {@code module-info.java} of the project and orders the modules. */
+    private Project readProject() {
         var layouts = new ProjectLayout(root).modules();
         if (layouts.isEmpty()) {
             layouts = List.of(new ProjectLayout(root));
@@ -112,19 +158,22 @@ public record ProjectBuild(Path root, ResolverSettings settings) {
             throw new BuildException(problems);
         }
         var graph = ModuleGraph.of(configs);
-        var ordered = graph.ordered();
+        return new Project(graph, graph.ordered(), layoutOf);
+    }
+
+    /** Builds every module in build order, then runs {@code after}; returns them compiled, in that order. */
+    private List<CompileResult> build(Consumer<Session> after) {
+        var project = readProject();
         var built = new HashMap<String, ModuleBuilder.Built>();
         try (var store = new ArtifactStore(settings)) {
-            var builder = new ModuleBuilder(new DependencyResolver(store), graph.modules().keySet());
-            for (var config : ordered) {
-                var layout = layoutOf.get(config.name());
-                var upstream = builtOf(built, graph.upstream(config, ordered));
-                var module = builder.build(layout, config, upstream, built);
+            var builder = new ModuleBuilder(new DependencyResolver(store), project.graph().modules().keySet());
+            for (var config : project.ordered()) {
+                var module = builder.build(project.layoutOf().get(config.name()), config, project.upstream(config), built);
                 built.put(config.name(), module);
             }
-            after.accept(new Session(builder, graph, ordered, built));
+            after.accept(new Session(builder, project, built));
         }
-        return ordered.stream().map(config -> built.get(config.name()).result()).toList();
+        return project.ordered().stream().map(config -> built.get(config.name()).result()).toList();
     }
 
     /**

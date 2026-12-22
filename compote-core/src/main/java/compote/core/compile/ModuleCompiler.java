@@ -15,9 +15,13 @@ import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.TreeMap;
 import java.util.function.Consumer;
 import javax.annotation.processing.Processor;
 
@@ -29,18 +33,21 @@ public final class ModuleCompiler {
 
     /**
      * Compiles {@code spec}, adding javac's diagnostics to {@code problems}. Resources are copied
-     * first, so that processors and the actions run once compiled see them.
+     * first, so that processors and the actions run once compiled see them. Once compiled, the
+     * classes no project source gives, those extensions generate, are copied into
+     * {@code spec.generatedClasses()} when present.
      *
-     * @return the classes with a static main method, sorted by binary name
+     * @return the classes with a static main method, sorted by binary name; none when the compilation failed
      */
     public List<String> compile(CompileSpec spec, Problems problems) {
         FileTrees.deleteRecursively(spec.classes());
-        copyResources(spec);
+        copy(spec.resources(), spec.classes());
         var otherOutput = new StringWriter();
         var compiler = Javac.systemCompiler();
         boolean success;
         ExtensionCompilation compilation;
         MainMethods mainMethods;
+        Optional<SourceClasses> sourceClasses = Optional.empty();
         // javac reports some diagnostics of module-info.java again in each round of annotation processing.
         var reported = new HashSet<Problem>();
         try (var files = Javac.fileManager(compiler, null)) {
@@ -59,6 +66,11 @@ public final class ModuleCompiler {
                     files.getJavaFileObjectsFromPaths(spec.sources()));
             mainMethods = new MainMethods(task);
             task.addTaskListener(mainMethods);
+            // Without extensions, every class comes from a source of the project.
+            if (spec.generatedClasses().isPresent() && !spec.extensions().isEmpty()) {
+                sourceClasses = Optional.of(new SourceClasses(task.getElements(), spec.sources()));
+                task.addTaskListener(sourceClasses.get());
+            }
             compilation = new ExtensionCompilation(spec.moduleName(), task, new ArrayList<>(), new ArrayList<>());
             spec.extensions().forEach(extension -> extension.install(compilation));
             // An explicit list, even empty, turns off processor discovery on the module path.
@@ -80,12 +92,38 @@ public final class ModuleCompiler {
         }
         var compiled = new Compiled(spec.moduleName(), spec.classes(), spec.sourceRoot(), spec.runtimeModulePath(), problems);
         compilation.afterCompile().forEach(action -> action.accept(compiled));
+        var generated = sourceClasses.map(found -> found.generated(spec.classes())).orElseGet(TreeMap::new);
+        spec.generatedClasses().ifPresent(target -> synchronize(generated, target));
         return mainMethods.found();
     }
 
-    /** Copies the resources on virtual threads, their directories created first. */
-    private static void copyResources(CompileSpec spec) {
-        var targets = spec.resources().keySet().stream().map(spec.classes()::resolve).toList();
+    /**
+     * Makes {@code target} hold {@code files}, keyed by their path there, and nothing else, writing
+     * only the files whose bytes changed: an IDE watching the directory reindexes what changes.
+     */
+    private static void synchronize(Map<String, Path> files, Path target) {
+        try {
+            for (var existing : FileTrees.files(target).entrySet()) {
+                if (!files.containsKey(existing.getKey())) {
+                    Files.delete(existing.getValue());
+                }
+            }
+            var changed = new TreeMap<String, Path>();
+            for (var file : files.entrySet()) {
+                var copy = target.resolve(file.getKey());
+                if (!Files.exists(copy) || Files.mismatch(file.getValue(), copy) >= 0) {
+                    changed.put(file.getKey(), file.getValue());
+                }
+            }
+            copy(changed, target);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** Copies {@code files}, keyed by their path below {@code target}, on virtual threads, their directories created first. */
+    private static void copy(Map<String, Path> files, Path target) {
+        var targets = files.keySet().stream().map(target::resolve).toList();
         try {
             for (var directory : targets.stream().map(Path::getParent).distinct().sorted().toList()) {
                 Files.createDirectories(directory);
@@ -93,9 +131,9 @@ public final class ModuleCompiler {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        Parallel.map(List.copyOf(spec.resources().entrySet()), CONCURRENT_COPIES, resource -> {
+        Parallel.map(List.copyOf(files.entrySet()), CONCURRENT_COPIES, file -> {
             try {
-                return Files.copy(resource.getValue(), spec.classes().resolve(resource.getKey()));
+                return Files.copy(file.getValue(), target.resolve(file.getKey()), StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }

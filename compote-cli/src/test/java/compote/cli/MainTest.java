@@ -121,6 +121,75 @@ class MainTest {
         assertTrue(err().endsWith("build failed: 1 error(s)\n"), err());
     }
 
+    /** compote.api, which every module is compiled against, is a jar or a directory depending on how Compote runs. */
+    @Test
+    void printsTheProjectModelAsJson() throws IOException {
+        write("lib/src/main/java/module-info.java", "module demo.lib { exports demo.lib; }\n");
+        write("app/src/main/java/module-info.java", "module demo.app { requires demo.lib; }\n");
+
+        assertEquals(Main.OK, run("model"));
+        assertEquals("""
+                {
+                  "version": 1,
+                  "root": "ROOT",
+                  "modules": [
+                    {
+                      "name": "demo.lib",
+                      "root": "ROOT/lib",
+                      "mainJava": "ROOT/lib/src/main/java",
+                      "mainResources": "ROOT/lib/src/main/resources",
+                      "testJava": "ROOT/lib/src/test/java",
+                      "testResources": "ROOT/lib/src/test/resources",
+                      "classes": "ROOT/lib/build/classes",
+                      "testClasses": "ROOT/lib/build/test-classes",
+                      "generatedClasses": "ROOT/lib/build/generated-classes",
+                      "projectModules": [],
+                      "testProjectModules": [],
+                      "libraries": [
+                        {
+                          "module": "compote.api",
+                          "path": "COMPOTE_API",
+                          "origin": "compote",
+                          "main": [
+                            "compile"
+                          ],
+                          "test": []
+                        }
+                      ]
+                    },
+                    {
+                      "name": "demo.app",
+                      "root": "ROOT/app",
+                      "mainJava": "ROOT/app/src/main/java",
+                      "mainResources": "ROOT/app/src/main/resources",
+                      "testJava": "ROOT/app/src/test/java",
+                      "testResources": "ROOT/app/src/test/resources",
+                      "classes": "ROOT/app/build/classes",
+                      "testClasses": "ROOT/app/build/test-classes",
+                      "generatedClasses": "ROOT/app/build/generated-classes",
+                      "projectModules": [
+                        "demo.lib"
+                      ],
+                      "testProjectModules": [],
+                      "libraries": [
+                        {
+                          "module": "compote.api",
+                          "path": "COMPOTE_API",
+                          "origin": "compote",
+                          "main": [
+                            "compile"
+                          ],
+                          "test": []
+                        }
+                      ]
+                    }
+                  ],
+                  "problems": []
+                }
+                """, out().replace(dir.toString(), "ROOT")
+                        .replaceAll("\"path\": \"[^\"]*compote-api[^\"]*\"", "\"path\": \"COMPOTE_API\""));
+    }
+
     @Test
     void rejectsUnknownCommandAndMissingCommand() {
         assertEquals(Main.USAGE_ERROR, run("deploy"));
