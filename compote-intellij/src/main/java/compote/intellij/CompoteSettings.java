@@ -27,8 +27,8 @@ public final class CompoteSettings implements Configurable {
         fields.add(new JLabel("Launcher:"), BorderLayout.WEST);
         fields.add(launcher, BorderLayout.CENTER);
         panel.add(fields, BorderLayout.NORTH);
-        panel.add(new JLabel("<html>Empty: bin/compote in the project directory or one of its parents, else compote"
-                + " on the PATH.</html>"), BorderLayout.CENTER);
+        panel.add(new JLabel("<html>An absolute path to an executable file. Empty, or not such a file: bin/compote"
+                + " in the project directory or one of its parents, else compote on the PATH.</html>"), BorderLayout.CENTER);
         return panel;
     }
 

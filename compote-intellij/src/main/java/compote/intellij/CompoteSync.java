@@ -46,7 +46,7 @@ final class CompoteSync {
             @Override
             public void onSuccess() {
                 ProjectSync.apply(project, model);
-                report(project, model, command.javaHome());
+                report(project, model, command.executable(), command.javaHome());
             }
 
             @Override
@@ -77,13 +77,13 @@ final class CompoteSync {
         return sdk.getHomePath();
     }
 
-    private static void report(Project project, CompoteModel model, String javaHome) {
+    private static void report(Project project, CompoteModel model, Path launcher, String javaHome) {
         if (javaHome == null) {
             notification("Compote: no project SDK",
                     "Choose a JDK 25 in File | Project Structure | Project: the modules use the project's SDK.",
                     NotificationType.WARNING).notify(project);
         }
-        var synced = "Synced " + model.modules().size() + " module(s): "
+        var synced = "Synced " + model.modules().size() + " module(s) with " + launcher + ": "
                 + model.modules().stream().map(CompoteModel.Module::name).collect(Collectors.joining(", "));
         if (model.problems().isEmpty()) {
             notification("Compote", synced, NotificationType.INFORMATION).notify(project);

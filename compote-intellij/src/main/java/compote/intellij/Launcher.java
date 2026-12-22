@@ -25,13 +25,21 @@ final class Launcher {
 
     static Optional<Path> find(Project project) {
         return chosen().or(() -> above(Path.of(project.getBasePath())))
-                .or(() -> Optional.ofNullable(PathEnvironmentVariableUtil.findFirst("compote")));
+                .or(() -> Optional.ofNullable(PathEnvironmentVariableUtil.findFirst("compote")).filter(Launcher::isLauncher));
     }
 
-    /** The launcher chosen in the settings, when it is still an executable file. */
+    /** The launcher chosen in the settings, when it is still one. */
     static Optional<Path> chosen() {
         return Optional.ofNullable(PropertiesComponent.getInstance().getValue(CHOSEN_KEY)).map(Path::of)
-                .filter(Files::isExecutable);
+                .filter(Launcher::isLauncher);
+    }
+
+    /**
+     * Whether {@code path} can be run: an absolute path to an executable regular file. A
+     * directory is "executable" for the file system, which only means it can be entered.
+     */
+    static boolean isLauncher(Path path) {
+        return path.isAbsolute() && Files.isRegularFile(path) && Files.isExecutable(path);
     }
 
     /** The launcher text of the settings page, empty for none. */
@@ -46,7 +54,7 @@ final class Launcher {
     private static Optional<Path> above(Path directory) {
         for (var candidate = directory; candidate != null; candidate = candidate.getParent()) {
             var launcher = candidate.resolve("bin").resolve("compote");
-            if (Files.isExecutable(launcher)) {
+            if (isLauncher(launcher)) {
                 return Optional.of(launcher);
             }
         }
@@ -64,8 +72,8 @@ final class Launcher {
             return Optional.empty();
         }
         var launcher = file.toNioPath();
-        if (!Files.isExecutable(launcher)) {
-            Messages.showErrorDialog(project, launcher + " is not executable", "Compote");
+        if (!isLauncher(launcher)) {
+            Messages.showErrorDialog(project, launcher + " is not an executable file", "Compote");
             return Optional.empty();
         }
         choose(launcher.toString());
